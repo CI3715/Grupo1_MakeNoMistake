@@ -399,12 +399,12 @@ export function PantallaCuentas({
               <IconoGasto width={15} height={15} />
               <span>Nuevo Gasto</span>
             </button>
-            {/* Nuevo Ingreso: Acción complementaria periódica -> Puro borde (outline) minimalista (sin verde chillón) */}
+            {/* Nuevo Ingreso: Acción complementaria periódica -> Puro borde (outline) minimalista con alto contraste */}
             <button
               type="button"
               onClick={() => abrirModalMovimientoConTipo('ingreso')}
               title="Registrar nuevo ingreso"
-              className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-full border-2 border-borde-fuerte bg-transparent px-5 text-xs font-semibold text-texto transition hover:border-texto hover:bg-superficie-2 active:scale-[0.98] sm:text-sm"
+              className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-full border-2 border-texto bg-superficie px-5 text-xs font-bold text-texto shadow-xs transition hover:bg-texto hover:text-fondo active:scale-[0.98] sm:text-sm"
             >
               <IconoIngreso width={15} height={15} />
               <span>Nuevo Ingreso</span>
