@@ -104,7 +104,7 @@ export function MenuDesplegable<T extends string = string>({
           role="listbox"
           tabIndex={-1}
           style={{ maxHeight: '15rem', overflowY: 'auto' }}
-          className={`absolute left-0 top-full z-50 mt-1.5 max-h-60 ${anchoPopup} overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-borde bg-superficie p-1.5 text-texto shadow-2xl backdrop-blur-md [scrollbar-width:thin] [scrollbar-color:var(--borde-fuerte)_transparent]`}
+          className={`absolute left-0 top-full z-50 mt-1.5 max-h-60 ${anchoPopup} overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-borde bg-superficie p-1.5 text-texto shadow-2xl [scrollbar-width:thin] [scrollbar-color:var(--borde-fuerte)_transparent]`}
         >
           {opciones.length === 0 ? (
             <div className="px-3 py-2 text-xs text-suave">Sin opciones disponibles</div>

@@ -297,7 +297,7 @@ export default function Home() {
   // ── OPCIÓN 2: Layout con Barra Lateral Flotante Expandible al Pasar el Mouse ──
   if (diseno === 'barra-lateral') {
     return (
-      <div className="flex h-screen overflow-hidden bg-fondo text-texto transition-colors duration-200">
+      <div className="flex h-screen overflow-hidden bg-fondo text-texto">
         {/* Barra Lateral Flotante que se expande al hover */}
         <Sidebar
           pantallaActual={pantallaActual}
@@ -342,7 +342,7 @@ export default function Home() {
 
   // ── OPCIÓN 1: Layout con Bloque Curvado Superior y Degradado Distintivo ──
   return (
-    <div className="min-h-screen bg-fondo pb-16 text-texto transition-colors duration-200">
+    <div className="min-h-screen bg-fondo pb-16 text-texto">
       {/* Cabecera curvada distintiva con degradado */}
       <header className="relative rounded-b-[2.5rem] bg-linear-to-br from-grad-a to-grad-b pb-24 text-white shadow-lg transition-all duration-300">
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 pt-5 sm:px-8">

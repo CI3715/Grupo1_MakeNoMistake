@@ -71,7 +71,7 @@ export function SelectorCuentaMinimalista({
       {abierto && (
         <div
           role="listbox"
-          className="absolute left-0 sm:left-auto sm:right-0 top-full z-50 mt-1.5 max-h-60 w-full sm:w-72 overflow-y-auto rounded-2xl border border-borde bg-superficie p-1.5 text-texto shadow-2xl backdrop-blur-md"
+          className="absolute left-0 sm:left-auto sm:right-0 top-full z-50 mt-1.5 max-h-60 w-full sm:w-72 overflow-y-auto rounded-2xl border border-borde bg-superficie p-1.5 text-texto shadow-2xl"
         >
           <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-suave">
             Seleccionar cuenta

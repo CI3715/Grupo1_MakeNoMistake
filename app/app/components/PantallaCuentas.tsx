@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   listarCuentasCommand,
   listarMonedasCommand,
@@ -307,26 +307,36 @@ export function PantallaCuentas({
     }
   };
 
-  const cuentasAdaptadas: Cuenta[] = cuentas.map((c) => ({
-    id: c.id,
-    nombre: c.nombre,
-    tipo: (c.tipo as TipoCuenta) || 'efectivo',
-    moneda: c.moneda,
-    saldo_actual: c.saldo_actual,
-  }));
+  const cuentasAdaptadas: Cuenta[] = useMemo(
+    () =>
+      cuentas.map((c) => ({
+        id: c.id,
+        nombre: c.nombre,
+        tipo: (c.tipo as TipoCuenta) || 'efectivo',
+        moneda: c.moneda,
+        saldo_actual: c.saldo_actual,
+      })),
+    [cuentas]
+  );
 
-  const cuentaSeleccionada = cuentasAdaptadas.find((c) => c.id === cuentaActivaId);
+  const cuentaSeleccionada = useMemo(
+    () => cuentasAdaptadas.find((c) => c.id === cuentaActivaId),
+    [cuentasAdaptadas, cuentaActivaId]
+  );
   const nombreCuentaReal =
     cuentaSeleccionada?.nombre ?? detalleCuenta?.cuenta.nombre ?? 'Cargando...';
   const monedaCuentaReal = cuentaSeleccionada?.moneda ?? detalleCuenta?.cuenta.moneda ?? '';
   const tipoCuentaReal: TipoCuenta =
     cuentaSeleccionada?.tipo ??
     ((detalleCuenta?.cuenta.tipo as TipoCuenta | undefined) || 'efectivo');
-  const simboloCuentaReal =
-    monedas.find((m) => m.codigo === monedaCuentaReal)?.simbolo ?? monedaCuentaReal;
+  const simboloCuentaReal = useMemo(
+    () => monedas.find((m) => m.codigo === monedaCuentaReal)?.simbolo ?? monedaCuentaReal,
+    [monedas, monedaCuentaReal]
+  );
 
-  const movimientosAdaptados: Movimiento[] = (detalleCuenta?.movimientos ?? []).map((m) =>
-    adaptarMovimiento(m, monedaCuentaReal)
+  const movimientosAdaptados: Movimiento[] = useMemo(
+    () => (detalleCuenta?.movimientos ?? []).map((m) => adaptarMovimiento(m, monedaCuentaReal)),
+    [detalleCuenta?.movimientos, monedaCuentaReal]
   );
   const categoriasFiltradasModal = ordenarOtrosAlFinal(
     categorias.filter((c) => c.tipo === tipoMov)
@@ -336,35 +346,52 @@ export function PantallaCuentas({
     .map(([, mensaje]) => mensaje);
 
   // Métricas analíticas avanzadas para la tarjeta de Flujo Neto y Distribución Operativa (reemplaza resumen redundante)
-  const movimientosGastos = movimientosAdaptados.filter((m) => m.tipo === 'gasto' && !m.es_ajuste);
-  const cantGastos = movimientosGastos.length;
-  const sumaGastos = movimientosGastos.reduce(
-    (acc, m) => acc + (parseFloat(m.monto.replace(/\./g, '').replace(',', '.')) || 0),
-    0
-  );
-  const gastoPromedio =
-    cantGastos > 0
-      ? (sumaGastos / cantGastos).toLocaleString('es-ES', {
+  const { gastoPromedio, balanceNetoTexto, esSuperavit, totalVolumen, pctIngresos, pctGastos } =
+    useMemo(() => {
+      const movimientosGastos = movimientosAdaptados.filter((m) => m.tipo === 'gasto' && !m.es_ajuste);
+      const cantGastos = movimientosGastos.length;
+      const sumaGastos = movimientosGastos.reduce(
+        (acc, m) => acc + (parseFloat(m.monto.replace(/\./g, '').replace(',', '.')) || 0),
+        0
+      );
+      const gastoProm =
+        cantGastos > 0
+          ? (sumaGastos / cantGastos).toLocaleString('es-ES', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })
+          : null;
+
+      const movimientosIngresos = movimientosAdaptados.filter(
+        (m) => m.tipo === 'ingreso' && !m.es_ajuste
+      );
+      const sumaIngresos = movimientosIngresos.reduce(
+        (acc, m) => acc + (parseFloat(m.monto.replace(/\./g, '').replace(',', '.')) || 0),
+        0
+      );
+
+      const balanceNetoNum = sumaIngresos - sumaGastos;
+      const superavit = balanceNetoNum >= 0;
+      const volumen = sumaIngresos + sumaGastos;
+      const pctIng = volumen > 0 ? Math.round((sumaIngresos / volumen) * 100) : 50;
+      const pctGas = 100 - pctIng;
+      const balanceTexto = `${superavit ? '+' : '-'}${Math.abs(balanceNetoNum).toLocaleString(
+        'es-ES',
+        {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,
-        })
-      : null;
+        }
+      )} ${monedaCuentaReal}`;
 
-  const movimientosIngresos = movimientosAdaptados.filter((m) => m.tipo === 'ingreso' && !m.es_ajuste);
-  const sumaIngresos = movimientosIngresos.reduce(
-    (acc, m) => acc + (parseFloat(m.monto.replace(/\./g, '').replace(',', '.')) || 0),
-    0
-  );
-
-  const balanceNetoNum = sumaIngresos - sumaGastos;
-  const esSuperavit = balanceNetoNum >= 0;
-  const totalVolumen = sumaIngresos + sumaGastos;
-  const pctIngresos = totalVolumen > 0 ? Math.round((sumaIngresos / totalVolumen) * 100) : 50;
-  const pctGastos = 100 - pctIngresos;
-  const balanceNetoTexto = `${esSuperavit ? '+' : '-'}${Math.abs(balanceNetoNum).toLocaleString('es-ES', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ${monedaCuentaReal}`;
+      return {
+        gastoPromedio: gastoProm,
+        balanceNetoTexto: balanceTexto,
+        esSuperavit: superavit,
+        totalVolumen: volumen,
+        pctIngresos: pctIng,
+        pctGastos: pctGas,
+      };
+    }, [movimientosAdaptados, monedaCuentaReal]);
 
   const bloqueDetalleCuenta = (
     <div className="w-full space-y-6">
