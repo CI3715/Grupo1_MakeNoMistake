@@ -4,7 +4,7 @@ import React, { useId, useState } from 'react';
 import { ErrorCampo, MonedaDto, NuevaCuentaPayload } from '../utils/tauriCommands';
 import { normalizarDecimal } from '../utils/formato';
 import { TIPOS } from '../utils/tipos';
-import { IconoTipo } from './Iconos';
+import { IconoTipo, IconoX } from './Iconos';
 import { MenuDesplegable } from './MenuDesplegable';
 
 const CAMPOS_DEL_FORMULARIO = ['nombre', 'tipo', 'moneda', 'saldo_inicial'];
@@ -66,7 +66,23 @@ export const FormularioCuenta: React.FC<FormularioCuentaProps> = ({
 
   return (
     <div className="w-full text-texto">
-      <h3 className="mb-4 text-lg font-bold tracking-tight text-texto">Nueva Cuenta</h3>
+      <div className="mb-4 flex items-center justify-between border-b border-borde pb-3">
+        <div>
+          <h3 className="text-lg font-bold tracking-tight text-texto">Nueva Cuenta</h3>
+          <p className="mt-0.5 text-xs text-suave">
+            Crea una cuenta para registrar y consultar movimientos
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onCancelar}
+          className="cursor-pointer rounded-lg p-1.5 text-suave transition hover:bg-superficie-2 hover:text-texto"
+          title="Cerrar (Esc)"
+          aria-label="Cerrar"
+        >
+          <IconoX width={18} height={18} />
+        </button>
+      </div>
 
       {erroresGenerales.length > 0 && (
         <div

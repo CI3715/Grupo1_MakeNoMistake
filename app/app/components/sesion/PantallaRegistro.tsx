@@ -13,6 +13,7 @@ interface Props {
   cargando?: boolean;
   onEnviar?: (datos: DatosRegistro) => void;
   onIrAInicioSesion: () => void;
+  enModal?: boolean;
 }
 
 /** Pantalla de registro. Solo presenta y recoge entrada: las reglas las valida el servidor. */
@@ -22,6 +23,7 @@ export const PantallaRegistro: React.FC<Props> = ({
   cargando = false,
   onEnviar,
   onIrAInicioSesion,
+  enModal = false,
 }) => {
   const [nombreUsuario, setNombreUsuario] = useState('');
   const [nombreVisible, setNombreVisible] = useState('');
@@ -47,15 +49,18 @@ export const PantallaRegistro: React.FC<Props> = ({
     });
   };
 
-  return (
-    <div className="w-full max-w-md mx-auto pt-6">
-      <div className={`p-7 rounded-2xl border shadow-sm ${tema.tarjeta}`}>
-        <h2 className="text-2xl font-bold tracking-tight">Crear usuario</h2>
-        <p className={`text-xs mt-1 mb-6 ${tema.textoSuave}`}>
+  const contenido = (
+    <>
+      <div className={enModal ? 'mb-4 pr-8 border-b border-borde pb-3' : 'mb-6'}>
+        <h2 className={`${enModal ? 'text-lg font-bold' : 'text-2xl font-bold'} tracking-tight text-texto`}>
+          Crear usuario
+        </h2>
+        <p className={`text-xs mt-0.5 ${enModal ? 'text-suave' : tema.textoSuave}`}>
           Solo tu identidad se guarda en el servidor. Tu libro personal sigue siendo privado y vive en tu dispositivo.
         </p>
+      </div>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <CampoTexto
             id="nombre_usuario"
             etiqueta="Nombre de usuario"
@@ -120,6 +125,17 @@ export const PantallaRegistro: React.FC<Props> = ({
             Iniciar sesión
           </button>
         </p>
+    </>
+  );
+
+  if (enModal) {
+    return <div className="w-full text-texto">{contenido}</div>;
+  }
+
+  return (
+    <div className="w-full max-w-md mx-auto pt-6">
+      <div className={`p-7 rounded-2xl border shadow-sm ${tema.tarjeta}`}>
+        {contenido}
       </div>
 
       <p className={`text-[11px] text-center mt-4 ${tema.textoSuave}`}>

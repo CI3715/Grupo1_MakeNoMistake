@@ -13,6 +13,7 @@ interface Props {
   /** Registro correcto: recibe el correo con el que se creó el usuario. */
   onRegistrado: (correo: string) => void;
   onIrAInicioSesion: () => void;
+  enModal?: boolean;
 }
 
 /**
@@ -20,7 +21,7 @@ interface Props {
  * carga y errores; las reglas (3 a 30 caracteres, 10 de contraseña, duplicados) las
  * decide y las valida el servidor, y llegan como errores por campo.
  */
-export function RegistroConectado({ modoOscuro, onRegistrado, onIrAInicioSesion }: Props) {
+export function RegistroConectado({ modoOscuro, onRegistrado, onIrAInicioSesion, enModal = false }: Props) {
   const [cargando, setCargando] = useState(false);
   const [errores, setErrores] = useState<ErroresSesion<CampoRegistro>>({});
   const montado = useRef(true);
@@ -53,6 +54,7 @@ export function RegistroConectado({ modoOscuro, onRegistrado, onIrAInicioSesion 
       cargando={cargando}
       onEnviar={enviar}
       onIrAInicioSesion={onIrAInicioSesion}
+      enModal={enModal}
     />
   );
 }

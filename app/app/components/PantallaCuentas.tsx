@@ -174,6 +174,19 @@ export function PantallaCuentas({
     };
   }, [cuentaActivaId, versionDatos]);
 
+  useEffect(() => {
+    if (!mostrarModalCuenta && !mostrarModalMovimiento) return;
+    const alPresionarEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMostrarModalCuenta(false);
+        setMostrarModalMovimiento(false);
+        setErroresMov({});
+      }
+    };
+    window.addEventListener('keydown', alPresionarEscape);
+    return () => window.removeEventListener('keydown', alPresionarEscape);
+  }, [mostrarModalCuenta, mostrarModalMovimiento]);
+
   const seleccionarCuenta = (id: string) => {
     setCuentaActivaId(id);
     setVistaSubpantalla('detalle-cuenta');
@@ -465,7 +478,7 @@ export function PantallaCuentas({
               <button
                 type="button"
                 onClick={() => abrirModalMovimientoConTipo('gasto')}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-texto px-3.5 py-2 text-xs font-bold text-fondo shadow-xs transition hover:opacity-90 active:scale-[0.98]"
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-texto px-3.5 py-2 text-xs font-extrabold text-fondo shadow-xs transition hover:opacity-90 active:scale-[0.98]"
               >
                 <IconoGasto width={14} height={14} />
                 <span>Nuevo Gasto</span>
@@ -473,7 +486,7 @@ export function PantallaCuentas({
               <button
                 type="button"
                 onClick={() => abrirModalMovimientoConTipo('ingreso')}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border-2 border-texto bg-superficie px-3.5 py-2 text-xs font-bold text-texto shadow-xs transition hover:bg-texto hover:text-fondo active:scale-[0.98]"
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border-2 border-texto bg-superficie-2 px-3.5 py-2 text-xs font-extrabold text-texto shadow-xs transition hover:bg-texto hover:text-fondo active:scale-[0.98]"
               >
                 <IconoIngreso width={14} height={14} />
                 <span>Nuevo Ingreso</span>
@@ -615,9 +628,15 @@ export function PantallaCuentas({
         <div
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setMostrarModalMovimiento(false);
+              setErroresMov({});
+            }
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in"
         >
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-borde bg-superficie p-6 text-texto shadow-2xl">
+          <div className="relative w-full max-w-md rounded-3xl border border-borde bg-superficie p-6 text-texto shadow-2xl animate-in zoom-in-95">
             <div className="mb-4 flex items-center justify-between border-b border-borde pb-3">
               <div>
                 <h3 className="text-lg font-bold text-texto">
@@ -777,9 +796,12 @@ export function PantallaCuentas({
         <div
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMostrarModalCuenta(false);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in"
         >
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-borde bg-superficie p-6 text-texto shadow-2xl">
+          <div className="relative w-full max-w-md rounded-3xl border border-borde bg-superficie p-6 text-texto shadow-2xl animate-in zoom-in-95">
             <FormularioCuenta
               monedas={monedas}
               onCrear={handleCrearCuenta}

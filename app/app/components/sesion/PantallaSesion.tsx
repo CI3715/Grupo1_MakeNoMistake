@@ -12,6 +12,7 @@ interface Props {
   vista: VistaSesionCompleta;
   setPantallaActual: (pantalla: string) => void;
   control: ControlSesion;
+  enModal?: boolean;
 }
 
 /**
@@ -19,7 +20,7 @@ interface Props {
  * inicio de sesión, registro y perfil. Los comandos (invoke) se llaman desde
  * los componentes «Conectado»; page.tsx no crece.
  */
-export function PantallaSesion({ modoOscuro, vista, setPantallaActual, control }: Props) {
+export function PantallaSesion({ modoOscuro, vista, setPantallaActual, control, enModal = false }: Props) {
   const [correoNuevo, setCorreoNuevo] = useState<string | null>(null);
 
   // Con la sesión activa, «Iniciar sesión» no tiene sentido: se muestra el perfil.
@@ -36,6 +37,7 @@ export function PantallaSesion({ modoOscuro, vista, setPantallaActual, control }
           setPantallaActual('inicio-sesion');
         }}
         onIrAInicioSesion={() => setPantallaActual('inicio-sesion')}
+        enModal={enModal}
       />
     );
   }
@@ -50,6 +52,7 @@ export function PantallaSesion({ modoOscuro, vista, setPantallaActual, control }
         setCorreoNuevo(null);
         setPantallaActual('registro');
       }}
+      enModal={enModal}
     />
   );
 }

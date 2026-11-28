@@ -102,7 +102,9 @@ export function MenuDesplegable<T extends string = string>({
       {abierto && (
         <div
           role="listbox"
-          className={`absolute left-0 top-full z-50 mt-1.5 max-h-60 ${anchoPopup} overflow-y-auto rounded-2xl border border-borde bg-superficie p-1.5 text-texto shadow-2xl backdrop-blur-md`}
+          tabIndex={-1}
+          style={{ maxHeight: '15rem', overflowY: 'auto' }}
+          className={`absolute left-0 top-full z-50 mt-1.5 max-h-60 ${anchoPopup} overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-borde bg-superficie p-1.5 text-texto shadow-2xl backdrop-blur-md [scrollbar-width:thin] [scrollbar-color:var(--borde-fuerte)_transparent]`}
         >
           {opciones.length === 0 ? (
             <div className="px-3 py-2 text-xs text-suave">Sin opciones disponibles</div>
@@ -119,7 +121,7 @@ export function MenuDesplegable<T extends string = string>({
                     alCambiar(op.valor);
                     setAbierto(false);
                   }}
-                  className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs sm:text-sm font-medium transition ${
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs sm:text-sm font-medium transition ${
                     activa
                       ? 'bg-acento text-acento-fg font-bold shadow-xs'
                       : 'text-texto hover:bg-superficie-2 hover:text-texto'

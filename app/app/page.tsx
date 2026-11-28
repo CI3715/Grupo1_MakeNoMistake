@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Fragment, useState, useSyncExternalStore } from 'react';
+import React, { Fragment, useState, useEffect, useSyncExternalStore } from 'react';
 import { PantallaCuentas } from './components/PantallaCuentas';
 import { PantallaTasas } from './components/PantallaTasas';
 import { PantallaPatrimonio } from './components/PantallaPatrimonio';
@@ -25,6 +25,7 @@ import {
   IconoSincronizacion,
   IconoTasasCambio,
   IconoUsuario,
+  IconoX,
 } from './components/Iconos';
 import {
   type DisenoEscritorio,
@@ -87,6 +88,29 @@ const ENCABEZADOS: Record<string, { titulo: string; subtitulo: string }> = {
 
 export default function Home() {
   const [pantallaActual, setPantallaActual] = useState<string>('mis-cuentas');
+  const [pantallaBase, setPantallaBase] = useState<string>('mis-cuentas');
+
+  const esModalSesion = pantallaActual === 'inicio-sesion' || pantallaActual === 'registro';
+  const pantallaEfectiva = esModalSesion ? pantallaBase : pantallaActual;
+
+  const navegarAPantalla = (nuevaPantalla: string) => {
+    if (nuevaPantalla !== 'inicio-sesion' && nuevaPantalla !== 'registro') {
+      setPantallaBase(nuevaPantalla);
+    }
+    setPantallaActual(nuevaPantalla);
+  };
+
+  useEffect(() => {
+    if (!esModalSesion) return;
+    const alPresionarEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPantallaActual(pantallaBase);
+      }
+    };
+    window.addEventListener('keydown', alPresionarEscape);
+    return () => window.removeEventListener('keydown', alPresionarEscape);
+  }, [esModalSesion, pantallaBase]);
+
   const diseno: DisenoEscritorio = useSyncExternalStore(
     suscribirTema,
     leerSnapshotDiseno,
@@ -107,15 +131,15 @@ export default function Home() {
 
   // Mapeamos el estado principal al tipo exacto esperado por PantallaCuentas
   const vistaSubpantalla: 'mis-cuentas' | 'detalle-cuenta' =
-    pantallaActual === 'detalle-cuenta' ? 'detalle-cuenta' : 'mis-cuentas';
+    pantallaEfectiva === 'detalle-cuenta' ? 'detalle-cuenta' : 'mis-cuentas';
 
   const handleCambiarSubpantalla = (
     vista: 'mis-cuentas' | 'detalle-cuenta' | 'tasas' | 'patrimonio'
   ) => {
-    setPantallaActual(vista);
+    navegarAPantalla(vista);
   };
 
-  const infoEncabezado = ENCABEZADOS[pantallaActual] ?? ENCABEZADOS['mis-cuentas'];
+  const infoEncabezado = ENCABEZADOS[pantallaEfectiva] ?? ENCABEZADOS['mis-cuentas'];
   const sesionVigente = control.sesion.estado === 'vigente';
   const nombreVisible = control.sesion.nombreVisible ?? 'Mi perfil';
   const inicialUsuario = nombreVisible.trim().charAt(0).toUpperCase() || 'U';
@@ -169,16 +193,15 @@ export default function Home() {
         <AvisoSesionVencida
           modoOscuro={modoOscuro}
           mostrarBoton={pantallaActual !== 'inicio-sesion'}
-          onIniciarSesion={() => setPantallaActual('inicio-sesion')}
+          onIniciarSesion={() => navegarAPantalla('inicio-sesion')}
           onCerrar={control.ocultarAviso}
         />
       )}
 
       {/* Al iniciar o cerrar sesión cambia la clave: las pantallas se montan de nuevo y piden
-          sus datos al libro nuevo, sin dejar a la vista nada del usuario anterior. Las pantallas
-          de sesión quedan fuera para no desmontar el formulario que está iniciando sesión. */}
+          sus datos al libro nuevo, sin dejar a la vista nada del usuario anterior. */}
       <Fragment key={control.claveLibro}>
-        {(pantallaActual === 'mis-cuentas' || pantallaActual === 'detalle-cuenta') && (
+        {(pantallaEfectiva === 'mis-cuentas' || pantallaEfectiva === 'detalle-cuenta') && (
           <PantallaCuentas
             modoOscuro={modoOscuro}
             vistaSubpantalla={vistaSubpantalla}
@@ -186,24 +209,24 @@ export default function Home() {
             versionDatos={sincronizacion.versionDatos}
           />
         )}
-        {pantallaActual === 'tasas' && <PantallaTasas modoOscuro={modoOscuro} />}
-        {pantallaActual === 'patrimonio' && (
+        {pantallaEfectiva === 'tasas' && <PantallaTasas modoOscuro={modoOscuro} />}
+        {pantallaEfectiva === 'patrimonio' && (
           <PantallaPatrimonio
             modoOscuro={modoOscuro}
             versionDatos={sincronizacion.versionDatos}
           />
         )}
-        {(pantallaActual === 'amigos' || pantallaActual === 'grupos') && (
+        {(pantallaEfectiva === 'amigos' || pantallaEfectiva === 'grupos') && (
           <div className="rounded-3xl border border-borde bg-superficie p-5 shadow-suave sm:p-6">
             <PantallaSocial
               modoOscuro={modoOscuro}
-              vista={pantallaActual}
-              setPantallaActual={setPantallaActual}
+              vista={pantallaEfectiva}
+              setPantallaActual={navegarAPantalla}
               sincronizacion={sincronizacion}
             />
           </div>
         )}
-        {pantallaActual === 'copia-seguridad' && (
+        {pantallaEfectiva === 'copia-seguridad' && (
           <div className="rounded-3xl border border-borde bg-superficie p-5 shadow-suave sm:p-6">
             <PantallaCopiaSeguridad
               modoOscuro={modoOscuro}
@@ -211,7 +234,7 @@ export default function Home() {
             />
           </div>
         )}
-        {pantallaActual === 'sincronizacion-libro' && (
+        {pantallaEfectiva === 'sincronizacion-libro' && (
           <div className="rounded-3xl border border-borde bg-superficie p-5 shadow-suave sm:p-6">
             <PantallaSincronizacionLibro
               modoOscuro={modoOscuro}
@@ -221,16 +244,51 @@ export default function Home() {
         )}
       </Fragment>
 
-      {(pantallaActual === 'inicio-sesion' ||
-        pantallaActual === 'registro' ||
-        pantallaActual === 'perfil') && (
+      {pantallaEfectiva === 'perfil' && (
         <div className="rounded-3xl border border-borde bg-superficie p-5 shadow-suave sm:p-6">
           <PantallaSesion
             modoOscuro={modoOscuro}
-            vista={pantallaActual}
-            setPantallaActual={setPantallaActual}
+            vista="perfil"
+            setPantallaActual={navegarAPantalla}
             control={control}
           />
+        </div>
+      )}
+
+      {/* Ventana modal de Iniciar sesión y Crear usuario con botón X y salida por backdrop */}
+      {esModalSesion && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPantallaActual(pantallaBase);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in"
+        >
+          <div className="relative w-full max-w-md rounded-3xl border border-borde bg-superficie p-6 sm:p-7 text-texto shadow-2xl animate-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setPantallaActual(pantallaBase)}
+              className="absolute top-5 right-5 z-10 grid size-8 place-items-center rounded-lg text-suave transition hover:bg-superficie-2 hover:text-texto cursor-pointer"
+              title="Cerrar (Esc)"
+              aria-label="Cerrar"
+            >
+              <IconoX width={18} height={18} />
+            </button>
+            <PantallaSesion
+              modoOscuro={modoOscuro}
+              vista={pantallaActual as 'inicio-sesion' | 'registro'}
+              setPantallaActual={(p) => {
+                if (p === 'perfil') {
+                  navegarAPantalla('perfil');
+                } else {
+                  navegarAPantalla(p);
+                }
+              }}
+              control={control}
+              enModal={true}
+            />
+          </div>
         </div>
       )}
     </>
@@ -243,7 +301,7 @@ export default function Home() {
         {/* Barra Lateral Flotante que se expande al hover */}
         <Sidebar
           pantallaActual={pantallaActual}
-          setPantallaActual={setPantallaActual}
+          setPantallaActual={navegarAPantalla}
           control={control}
           modoOscuro={modoOscuro}
         />
@@ -292,7 +350,7 @@ export default function Home() {
           <div className="flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => setPantallaActual('mis-cuentas')}
+              onClick={() => navegarAPantalla('mis-cuentas')}
               className="flex cursor-pointer items-center gap-3 text-left focus:outline-none"
             >
               <span className="grid size-11 place-items-center rounded-2xl bg-white/20 text-white shadow-xs backdrop-blur-md">
@@ -315,7 +373,7 @@ export default function Home() {
               {sesionVigente ? (
                 <button
                   type="button"
-                  onClick={() => setPantallaActual('perfil')}
+                  onClick={() => navegarAPantalla('perfil')}
                   title={`Perfil: ${nombreVisible}`}
                   className="flex size-10 cursor-pointer items-center justify-center rounded-full bg-white/20 text-xs font-bold text-white shadow-xs ring-1 ring-white/30 backdrop-blur-md transition hover:bg-white/30"
                 >
@@ -324,7 +382,7 @@ export default function Home() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => setPantallaActual('inicio-sesion')}
+                  onClick={() => navegarAPantalla('inicio-sesion')}
                   title="Iniciar sesión"
                   className="grid size-10 cursor-pointer place-items-center rounded-full bg-white/20 text-white shadow-xs ring-1 ring-white/30 backdrop-blur-md transition hover:bg-white/30"
                 >
@@ -365,12 +423,12 @@ export default function Home() {
               className="flex items-center justify-center flex-wrap gap-1 rounded-full bg-black/25 p-1.5 ring-1 ring-white/20 backdrop-blur-md max-w-full"
             >
               {itemsNav.map((item) => {
-                const activo = pantallaActual === item.id;
+                const activo = pantallaEfectiva === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setPantallaActual(item.id)}
+                    onClick={() => navegarAPantalla(item.id)}
                     className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition ${
                       activo
                         ? 'bg-white text-slate-950 shadow-md font-bold'

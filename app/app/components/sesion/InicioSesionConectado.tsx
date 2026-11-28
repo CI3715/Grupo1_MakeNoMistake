@@ -16,6 +16,7 @@ interface Props {
   correoInicial?: string | null;
   setPantallaActual: (pantalla: string) => void;
   onIrARegistro: () => void;
+  enModal?: boolean;
 }
 
 /**
@@ -28,6 +29,7 @@ export function InicioSesionConectado({
   correoInicial = null,
   setPantallaActual,
   onIrARegistro,
+  enModal = false,
 }: Props) {
   const [cargando, setCargando] = useState(false);
   const [errores, setErrores] = useState<ErroresSesion<CampoInicioSesion>>({});
@@ -64,6 +66,7 @@ export function InicioSesionConectado({
       aviso={correoInicial ? 'Usuario creado. Ahora inicia sesión para continuar.' : undefined}
       onEnviar={enviar}
       onIrARegistro={onIrARegistro}
+      enModal={enModal}
     />
   );
 }
