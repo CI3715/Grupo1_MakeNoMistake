@@ -68,6 +68,11 @@ pub fn run() {
                 std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
             }
         }
+        if std::env::var_os("GDK_BACKEND").is_none() {
+            unsafe {
+                std::env::set_var("GDK_BACKEND", "x11");
+            }
+        }
     }
 
     tauri::Builder::default()
