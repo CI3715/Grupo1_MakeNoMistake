@@ -35,7 +35,6 @@ import { FormularioCategoria } from './FormularioCategoria';
 import { FormularioCuenta } from './FormularioCuenta';
 import { MenuDesplegable } from './MenuDesplegable';
 import {
-  IconoDetalleCuenta,
   IconoFlechaAtras,
   IconoGasto,
   IconoIngreso,
