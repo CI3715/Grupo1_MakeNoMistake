@@ -7,7 +7,9 @@ fn main() {
         // Resuelve el fallo de WSLg y entornos Linux virtuales donde WebKitGTK DMA-BUF
         // bloquea la renderización de la ventana ("WARN: COPY MODE" o ventana en blanco).
         if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            unsafe {
+                std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
         }
     }
 
