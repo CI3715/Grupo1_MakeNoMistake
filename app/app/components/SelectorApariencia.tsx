@@ -69,7 +69,7 @@ export function SelectorApariencia({ variante = 'traslucido' }: SelectorAparienc
       'inline-flex h-9 items-center gap-2 rounded-xl bg-superficie-2 border border-borde px-3 text-xs font-semibold text-texto hover:bg-superficie-hover cursor-pointer transition sm:h-10 sm:px-3.5 sm:text-sm';
   } else if (variante === 'sidebar') {
     estiloBoton =
-      'relative flex h-11 w-full cursor-pointer items-center overflow-hidden rounded-2xl px-1.5 transition-all duration-200 text-suave hover:bg-superficie-2 hover:text-texto';
+      'relative flex h-11 w-full cursor-pointer items-center overflow-hidden rounded-2xl px-1.5 transition-colors text-suave hover:bg-superficie-2 hover:text-texto';
   }
 
   const claseDialogo =
