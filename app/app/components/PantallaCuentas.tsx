@@ -40,6 +40,7 @@ import {
   IconoGasto,
   IconoIngreso,
   IconoMas,
+  IconoTendencia,
   IconoTipo,
   IconoX,
 } from './Iconos';
@@ -335,6 +336,37 @@ export function PantallaCuentas({
     .filter(([campo]) => !CAMPOS_MOVIMIENTO.includes(campo))
     .map(([, mensaje]) => mensaje);
 
+  // Métricas analíticas avanzadas para la tarjeta de Flujo Neto y Distribución Operativa (reemplaza resumen redundante)
+  const movimientosGastos = movimientosAdaptados.filter((m) => m.tipo === 'gasto' && !m.es_ajuste);
+  const cantGastos = movimientosGastos.length;
+  const sumaGastos = movimientosGastos.reduce(
+    (acc, m) => acc + (parseFloat(m.monto.replace(/\./g, '').replace(',', '.')) || 0),
+    0
+  );
+  const gastoPromedio =
+    cantGastos > 0
+      ? (sumaGastos / cantGastos).toLocaleString('es-ES', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })
+      : null;
+
+  const movimientosIngresos = movimientosAdaptados.filter((m) => m.tipo === 'ingreso' && !m.es_ajuste);
+  const sumaIngresos = movimientosIngresos.reduce(
+    (acc, m) => acc + (parseFloat(m.monto.replace(/\./g, '').replace(',', '.')) || 0),
+    0
+  );
+
+  const balanceNetoNum = sumaIngresos - sumaGastos;
+  const esSuperavit = balanceNetoNum >= 0;
+  const totalVolumen = sumaIngresos + sumaGastos;
+  const pctIngresos = totalVolumen > 0 ? Math.round((sumaIngresos / totalVolumen) * 100) : 50;
+  const pctGastos = 100 - pctIngresos;
+  const balanceNetoTexto = `${esSuperavit ? '+' : '-'}${Math.abs(balanceNetoNum).toLocaleString('es-ES', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ${monedaCuentaReal}`;
+
   const bloqueDetalleCuenta = (
     <div className="w-full space-y-6">
       {/* Barra superior de acciones del detalle */}
@@ -413,48 +445,69 @@ export function PantallaCuentas({
             </div>
           </div>
 
-          {/* Tarjeta 2: Resumen Contable Real del Libro (INV-05) */}
+          {/* Tarjeta 2: Flujo Neto y Distribución Operativa (reemplaza recuadro redundante) */}
           <div className="rounded-[2rem] border border-borde bg-superficie p-6 shadow-xs flex flex-col justify-between min-h-[190px]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="grid size-8 place-items-center rounded-xl bg-superficie-2 text-texto">
-                  <IconoDetalleCuenta width={18} height={18} />
+                  <IconoTendencia width={18} height={18} />
                 </span>
                 <span className="text-xs font-bold text-texto uppercase tracking-wider">
-                  Flujo del Libro
+                  Rendimiento de Flujo
                 </span>
               </div>
-              <span className="rounded-full bg-superficie-2 border border-borde px-2.5 py-0.5 text-[11px] font-bold text-suave">
-                {movimientosAdaptados.length} operaciones
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
+                  esSuperavit
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {esSuperavit ? 'Superávit' : 'Déficit'}
               </span>
             </div>
 
-            {/* Cifras contables reales del libro de eventos */}
-            <div className="grid grid-cols-2 gap-3 my-2">
-              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3">
-                <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 mb-1">
-                  <IconoIngreso width={14} height={14} />
-                  <span className="text-[11px] font-bold uppercase tracking-wider">Ingresos</span>
-                </div>
-                <p className="text-base sm:text-lg font-black tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  +{detalleCuenta.composicion.total_ingresos}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3">
-                <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 mb-1">
-                  <IconoGasto width={14} height={14} />
-                  <span className="text-[11px] font-bold uppercase tracking-wider">Gastos</span>
-                </div>
-                <p className="text-base sm:text-lg font-black tracking-tight text-rose-600 dark:text-rose-400 tabular-nums">
-                  -{detalleCuenta.composicion.total_gastos}
-                </p>
-              </div>
+            <div className="my-2">
+              <span className="text-xs text-suave font-medium block mb-0.5">Balance Operativo Neto</span>
+              <p
+                className={`text-2xl font-black tracking-tight tabular-nums ${
+                  esSuperavit
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {balanceNetoTexto}
+              </p>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-suave pt-2 border-t border-borde">
-              <span>Inicial: <strong className="text-texto font-semibold">{detalleCuenta.composicion.saldo_inicial}</strong></span>
-              <span>Ajustes: <strong className="text-texto font-semibold">{detalleCuenta.composicion.total_ajustes}</strong></span>
+            {/* Barra de distribución proporcional bimodal Ingresos vs Gastos */}
+            <div className="space-y-1.5 pt-2 border-t border-borde">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-suave">
+                <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                  <span className="size-1.5 rounded-full bg-emerald-500 inline-block" />
+                  {pctIngresos}% Ingresos
+                </span>
+                <span className="flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                  <span className="size-1.5 rounded-full bg-rose-500 inline-block" />
+                  {pctGastos}% Gastos
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-superficie-2 flex">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${totalVolumen > 0 ? pctIngresos : 50}%` }}
+                  title={`Ingresos: ${pctIngresos}%`}
+                />
+                <div
+                  className="h-full bg-rose-500 transition-all duration-300"
+                  style={{ width: `${totalVolumen > 0 ? pctGastos : 50}%` }}
+                  title={`Gastos: ${pctGastos}%`}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-suave pt-1">
+                <span>Promedio gasto: <strong className="text-texto font-medium">{gastoPromedio ? `${gastoPromedio} ${monedaCuentaReal}` : '—'}</strong></span>
+                <span>{movimientosAdaptados.length} operaciones</span>
+              </div>
             </div>
           </div>
 

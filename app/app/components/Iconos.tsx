@@ -767,6 +767,31 @@ export const IconoGasto: React.FC<IconoProps> = (props) => <IconoFlechaArribaDer
 export const IconoX: React.FC<IconoProps> = (props) => <IconoCruz {...props} />;
 export const IconoAdvertencia: React.FC<IconoProps> = (props) => <IconoAlerta {...props} />;
 
+export const IconoTendencia: React.FC<IconoProps> = ({
+  className = 'w-5 h-5',
+  size,
+  width = 20,
+  height = 20,
+  strokeWidth = 1.75,
+  'aria-hidden': ariaHidden = true,
+}) => (
+  <svg
+    width={size ?? width}
+    height={size ?? height}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden={ariaHidden}
+  >
+    <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+    <polyline points="16 7 22 7 22 13" />
+  </svg>
+);
+
 export const IconoCorregir: React.FC<IconoProps> = ({
   className = 'w-4 h-4',
   size,
