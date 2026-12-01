@@ -34,6 +34,7 @@ pub enum Campo {
     Simbolo,
     Decimales,
     Monedas,
+    Padre,
 }
 
 impl Campo {
@@ -41,6 +42,7 @@ impl Campo {
     pub fn a_texto(&self) -> &'static str {
         match self {
             Campo::Nombre => "nombre",
+            Campo::Padre => "padre",
             Campo::Moneda => "moneda",
             Campo::SaldoInicial => "saldo_inicial",
             Campo::Cuenta => "cuenta",
@@ -582,6 +584,8 @@ pub struct Categoria {
     pub nombre: String,
     pub tipo: TipoMovimiento,
     pub de_fabrica: bool,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 // ──────────────────────────── Movimiento ─────────────────────────
@@ -732,6 +736,8 @@ pub struct CategoriaCreada {
     pub id_categoria: String,
     pub nombre: String,
     pub tipo: TipoMovimiento,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 // ──────────────────── Funciones de Dominio ────────────────────────
@@ -1134,11 +1140,34 @@ pub fn corregir_movimiento(
     Ok((ajuste, evento))
 }
 
-/// Crea una nueva categoría validando nombre no vacío y unicidad sin distinguir mayúsculas dentro del mismo tipo.
+/// Normaliza un nombre para compararlo: espacios simples, minúsculas y sin acentos.
+/// La «ñ» se conserva como letra propia («año» y «ano» son nombres distintos).
+pub fn normalizar_nombre(texto: &str) -> String {
+    texto
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            otro => otro,
+        })
+        .collect()
+}
+
+/// Crea una categoría (`id_padre = None`) o una subcategoría (`Some(id)`).
+/// El nombre no puede estar vacío ni repetirse entre hermanas (mismo padre y tipo, sin
+/// distinguir mayúsculas ni acentos). Máximo dos niveles y el mismo tipo que el padre.
 pub fn crear_categoria(
     id_categoria: String,
     nombre: &str,
     tipo: TipoMovimiento,
+    id_padre: Option<&str>,
     categorias_existentes: &[Categoria],
 ) -> Result<(Categoria, CategoriaCreada), Vec<ErrorDominio>> {
     let mut errores: Vec<ErrorDominio> = Vec::new();
@@ -1150,10 +1179,12 @@ pub fn crear_categoria(
             "El nombre de la categoría no puede estar vacío",
         ));
     } else {
-        let nombre_lower = nombre_limpio.to_lowercase();
-        let repetido = categorias_existentes
-            .iter()
-            .any(|c| c.tipo == tipo && c.nombre.trim().to_lowercase() == nombre_lower);
+        let normalizado = normalizar_nombre(&nombre_limpio);
+        let repetido = categorias_existentes.iter().any(|c| {
+            c.tipo == tipo
+                && c.id_padre.as_deref() == id_padre
+                && normalizar_nombre(&c.nombre) == normalizado
+        });
         if repetido {
             errores.push(ErrorDominio::nuevo(
                 Campo::Nombre,
@@ -1162,21 +1193,41 @@ pub fn crear_categoria(
         }
     }
 
+    if let Some(id) = id_padre {
+        match categorias_existentes.iter().find(|c| c.id == id) {
+            None => errores.push(ErrorDominio::nuevo(
+                Campo::Padre,
+                "La categoría padre no existe",
+            )),
+            Some(padre) if padre.id_padre.is_some() => errores.push(ErrorDominio::nuevo(
+                Campo::Padre,
+                "Una subcategoría no puede tener subcategorías (máximo dos niveles)",
+            )),
+            Some(padre) if padre.tipo != tipo => errores.push(ErrorDominio::nuevo(
+                Campo::Tipo,
+                "La subcategoría debe ser del mismo tipo que su categoría",
+            )),
+            Some(_) => {}
+        }
+    }
+
     if !errores.is_empty() {
         return Err(errores);
     }
 
+    let id_padre = id_padre.map(String::from);
     let categoria = Categoria {
         id: id_categoria.clone(),
         nombre: nombre_limpio.clone(),
         tipo,
         de_fabrica: false,
+        id_padre: id_padre.clone(),
     };
-
     let evento = CategoriaCreada {
         id_categoria,
         nombre: nombre_limpio,
         tipo,
+        id_padre,
     };
 
     Ok((categoria, evento))
@@ -1190,66 +1241,77 @@ pub fn categorias_de_fabrica() -> Vec<Categoria> {
             nombre: "Alimentación".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:transporte".into(),
             nombre: "Transporte".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:servicios".into(),
             nombre: "Servicios".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:salud".into(),
             nombre: "Salud".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:educacion".into(),
             nombre: "Educación".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:entretenimiento".into(),
             nombre: "Entretenimiento".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:otros".into(),
             nombre: "Otros gastos".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:salario".into(),
             nombre: "Salario".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:ventas".into(),
             nombre: "Ventas".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:regalos".into(),
             nombre: "Regalos".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:otros".into(),
             nombre: "Otros ingresos".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
     ]
 }
@@ -2928,7 +2990,7 @@ mod tests {
     #[test]
     fn crear_categoria_valida() {
         let cats = categorias_de_fabrica();
-        let (cat, ev) = crear_categoria("cat-1".into(), "Mascotas", TipoMovimiento::Gasto, &cats)
+        let (cat, ev) = crear_categoria("cat-1".into(), "Mascotas", TipoMovimiento::Gasto, None, &cats)
             .expect("debe crear categoría válida");
 
         assert_eq!(cat.nombre, "Mascotas");
@@ -2941,7 +3003,7 @@ mod tests {
 
     #[test]
     fn crear_categoria_nombre_vacio_falla() {
-        let err = crear_categoria("cat-2".into(), "   ", TipoMovimiento::Gasto, &[])
+        let err = crear_categoria("cat-2".into(), "   ", TipoMovimiento::Gasto, None, &[])
             .expect_err("nombre vacío debe fallar");
         assert!(err.iter().any(|e| e.campo == Campo::Nombre));
     }
@@ -2949,7 +3011,7 @@ mod tests {
     #[test]
     fn crear_categoria_repetida_sin_distinguir_mayusculas_falla() {
         let cats = categorias_de_fabrica();
-        let err = crear_categoria("cat-3".into(), "alimentación", TipoMovimiento::Gasto, &cats)
+        let err = crear_categoria("cat-3".into(), "alimentación", TipoMovimiento::Gasto, None, &cats)
             .expect_err("categoría repetida debe fallar");
         assert!(err.iter().any(|e| e.campo == Campo::Nombre));
     }
@@ -2958,8 +3020,126 @@ mod tests {
     fn crear_categoria_mismo_nombre_distinto_tipo_pasa() {
         let cats = categorias_de_fabrica();
         // "Otros" existe en Ingreso, permitimos crear "Otros" en Gasto
-        let res = crear_categoria("cat-4".into(), "Otros", TipoMovimiento::Gasto, &cats);
+        let res = crear_categoria("cat-4".into(), "Otros", TipoMovimiento::Gasto, None, &cats);
         assert!(res.is_ok());
+    }
+
+    #[test]
+    fn subcategoria_guarda_su_padre_en_la_categoria_y_en_el_evento() {
+        let cats = categorias_de_fabrica();
+        let (cat, ev) = crear_categoria(
+            "sub-1".into(),
+            "Mercado",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la subcategoría");
+        assert_eq!(cat.id_padre.as_deref(), Some("gasto:alimentacion"));
+        assert_eq!(ev.id_padre.as_deref(), Some("gasto:alimentacion"));
+    }
+
+    #[test]
+    fn hermanas_con_mismo_nombre_sin_mayusculas_ni_acentos_fallan() {
+        let mut cats = categorias_de_fabrica();
+        let (mercado, _) = crear_categoria(
+            "sub-1".into(),
+            "Mercado",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la primera");
+        cats.push(mercado);
+        let err = crear_categoria(
+            "sub-2".into(),
+            "  mércado ",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect_err("hermanas repetidas deben fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Nombre));
+    }
+
+    #[test]
+    fn mismo_nombre_bajo_padres_distintos_pasa() {
+        let mut cats = categorias_de_fabrica();
+        let (otros, _) = crear_categoria(
+            "sub-1".into(),
+            "Otros",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la primera");
+        cats.push(otros);
+        let res = crear_categoria(
+            "sub-2".into(),
+            "Otros",
+            TipoMovimiento::Gasto,
+            Some("gasto:transporte"),
+            &cats,
+        );
+        assert!(res.is_ok());
+    }
+
+    #[test]
+    fn subcategoria_dentro_de_subcategoria_falla() {
+        let mut cats = categorias_de_fabrica();
+        let (sub, _) = crear_categoria(
+            "sub-1".into(),
+            "Mercado",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la subcategoría");
+        cats.push(sub);
+        let err = crear_categoria(
+            "sub-2".into(),
+            "Frutas",
+            TipoMovimiento::Gasto,
+            Some("sub-1"),
+            &cats,
+        )
+        .expect_err("tercer nivel debe fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Padre));
+    }
+
+    #[test]
+    fn subcategoria_de_tipo_distinto_al_de_su_padre_falla() {
+        let cats = categorias_de_fabrica();
+        let err = crear_categoria(
+            "sub-1".into(),
+            "Extra",
+            TipoMovimiento::Gasto,
+            Some("ingreso:salario"),
+            &cats,
+        )
+        .expect_err("tipo distinto al del padre debe fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Tipo));
+    }
+
+    #[test]
+    fn padre_inexistente_falla() {
+        let cats = categorias_de_fabrica();
+        let err = crear_categoria(
+            "sub-1".into(),
+            "Extra",
+            TipoMovimiento::Gasto,
+            Some("no-existe"),
+            &cats,
+        )
+        .expect_err("padre inexistente debe fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Padre));
+    }
+
+    #[test]
+    fn normalizar_nombre_quita_acentos_y_mayusculas_pero_conserva_la_enie() {
+        assert_eq!(normalizar_nombre("  Mercado   del SÁBADO "), "mercado del sabado");
+        assert_eq!(normalizar_nombre("Año"), "año");
+        assert_ne!(normalizar_nombre("año"), normalizar_nombre("ano"));
     }
 
     // ── Pruebas de Registrar Movimiento ──
