@@ -12,8 +12,8 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
 
 use crate::{
-    Ajuste, Campo, Categoria, ErrorDominio, EstadoMovimiento, Moneda, Movimiento, Tasa, TasaUsada,
-    TipoMovimiento, buscar_tasa_aplicable,
+    Ajuste, CambioLimite, Campo, Categoria, ErrorDominio, EstadoMovimiento, LimiteDefinido,
+    LimiteQuitado, Moneda, Movimiento, Tasa, TasaUsada, TipoMovimiento, buscar_tasa_aplicable,
 };
 
 /// Nodo mínimo de categoría o subcategoría para resolver jerarquías de dos niveles.
@@ -53,7 +53,7 @@ impl From<&Categoria> for NodoCategoria {
         Self {
             id: c.id.clone(),
             nombre: c.nombre.clone(),
-            id_padre: None,
+            id_padre: c.id_padre.clone(),
         }
     }
 }
@@ -124,6 +124,35 @@ impl CambioLimitePresupuesto {
         match self {
             CambioLimitePresupuesto::Definido(l) => &l.desde,
             CambioLimitePresupuesto::Quitado(q) => &q.desde,
+        }
+    }
+}
+
+impl From<&LimiteDefinido> for LimitePresupuesto {
+    fn from(l: &LimiteDefinido) -> Self {
+        Self {
+            id_categoria: l.id_categoria.clone(),
+            monto: l.monto,
+            umbral: l.umbral,
+            desde: l.desde.clone(),
+        }
+    }
+}
+
+impl From<&LimiteQuitado> for LimitePresupuestoQuitado {
+    fn from(q: &LimiteQuitado) -> Self {
+        Self {
+            id_categoria: q.id_categoria.clone(),
+            desde: q.desde.clone(),
+        }
+    }
+}
+
+impl From<&CambioLimite> for CambioLimitePresupuesto {
+    fn from(c: &CambioLimite) -> Self {
+        match c {
+            CambioLimite::Definido(l) => CambioLimitePresupuesto::Definido(l.into()),
+            CambioLimite::Quitado(q) => CambioLimitePresupuesto::Quitado(q.into()),
         }
     }
 }

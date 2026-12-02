@@ -170,6 +170,18 @@ pub struct CorreccionDto {
     pub monto_correcto: String,
 }
 
+/// Aviso de presupuesto emitido una sola vez por cruce al registrar un gasto (RF-PRE-03).
+#[derive(Serialize)]
+pub struct AvisoPresupuestoDto {
+    pub tipo: String,
+    pub categoria: String,
+    pub moneda: String,
+    pub gastado: String,
+    pub limite: String,
+    pub umbral: String,
+    pub excedido: Option<String>,
+}
+
 /// Un movimiento del libro, listo para mostrar.
 ///
 /// - `tipo`: "gasto" o "ingreso" (el ajuste hereda el del original).
@@ -200,6 +212,9 @@ pub struct MovimientoDto {
     pub monto_correcto: Option<String>,
     /// true si el movimiento viene de un gasto de grupo (no se corrige desde el libro).
     pub gasto_de_grupo: bool,
+    /// Avisos de presupuesto provocados al registrar este gasto (Entrega 9, RF-PRE-03).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avisos: Vec<AvisoPresupuestoDto>,
 }
 
 /// Cómo se compone el saldo: saldo actual = saldo inicial + ingresos − gastos ± ajustes.
@@ -340,6 +355,19 @@ impl From<aplicacion::MovimientoListado> for MovimientoDto {
             ajustes: m.ajustes,
             monto_correcto: None,
             gasto_de_grupo: m.gasto_de_grupo,
+            avisos: m
+                .avisos
+                .into_iter()
+                .map(|a| AvisoPresupuestoDto {
+                    tipo: a.tipo,
+                    categoria: a.categoria,
+                    moneda: a.moneda,
+                    gastado: a.gastado,
+                    limite: a.limite,
+                    umbral: a.umbral,
+                    excedido: a.excedido,
+                })
+                .collect(),
         }
     }
 }
@@ -607,6 +635,7 @@ mod tests {
             ajustes: vec!["m2".into()],
             monto_correcto: None,
             gasto_de_grupo: false,
+            avisos: Vec::new(),
         }
     }
 
@@ -656,6 +685,7 @@ mod tests {
             estado: "corregido".into(),
             corrige_a: None,
             ajustes: vec!["a1".into()],
+            avisos: Vec::new(),
         };
 
         let dto = MovimientoDto::from(listado);
@@ -687,6 +717,7 @@ mod tests {
             estado: "vigente".into(),
             corrige_a: None,
             ajustes: Vec::new(),
+            avisos: Vec::new(),
         };
 
         let dto = MovimientoDto::from(listado);
@@ -713,6 +744,7 @@ mod tests {
             estado: "ajuste".into(),
             corrige_a: Some("m1".into()),
             ajustes: Vec::new(),
+            avisos: Vec::new(),
         };
 
         let dto = MovimientoDto::from(listado);
