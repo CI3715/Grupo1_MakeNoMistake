@@ -488,9 +488,14 @@ impl CasosDeUso {
 
         match tipo_res {
             Ok(tipo) => {
-                let (mut cat, mut ev) =
-                    crear_categoria(String::new(), &entrada.nombre, tipo, None, &estado.categorias)
-                        .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+                let (mut cat, mut ev) = crear_categoria(
+                    String::new(),
+                    &entrada.nombre,
+                    tipo,
+                    None,
+                    &estado.categorias,
+                )
+                .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
 
                 let id_cat = self.ids.nuevo_id();
                 cat.id = id_cat.clone();
@@ -562,18 +567,30 @@ impl CasosDeUso {
     pub fn eliminar_categoria(&mut self, id: &str) -> Result<(), ErrorAplicacion> {
         let estado = self.proyectar_libro()?;
         let id = id_categoria_canonico(id.trim());
-        let tuvo_movimientos = estado.movimientos.iter().any(|m| m.movimiento.id_categoria == id);
+        let tuvo_movimientos = estado
+            .movimientos
+            .iter()
+            .any(|m| m.movimiento.id_categoria == id);
         // TODO(presupuestos): cuando existan los eventos de límite, comprobarlos aquí.
         let tuvo_presupuesto = false;
-        let ev = dominio::eliminar_categoria(&id, &estado.categorias, tuvo_movimientos, tuvo_presupuesto)
-            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        let ev = dominio::eliminar_categoria(
+            &id,
+            &estado.categorias,
+            tuvo_movimientos,
+            tuvo_presupuesto,
+        )
+        .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
         self.guardar_evento_de_categoria(
             crate::proyector::TIPO_CATEGORIA_ELIMINADA,
             codec::serializar_categoria_eliminada(&ev),
         )
     }
 
-    fn guardar_evento_de_categoria(&mut self, tipo: &str, datos: String) -> Result<(), ErrorAplicacion> {
+    fn guardar_evento_de_categoria(
+        &mut self,
+        tipo: &str,
+        datos: String,
+    ) -> Result<(), ErrorAplicacion> {
         let evento = EventoRegistrado {
             id: self.ids.nuevo_id(),
             tipo: tipo.to_string(),
@@ -1183,7 +1200,8 @@ impl CasosDeUso {
                     tasas.retain(|t| t.id != id_tasa);
                 }
                 crate::proyector::TIPO_CATEGORIA_ARCHIVADA => {
-                    let id = id_categoria_canonico(&codec::deserializar_categoria_archivada(&e.datos)?);
+                    let id =
+                        id_categoria_canonico(&codec::deserializar_categoria_archivada(&e.datos)?);
                     archivadas.insert(id);
                 }
                 crate::proyector::TIPO_CATEGORIA_RENOMBRADA => {
@@ -1194,7 +1212,8 @@ impl CasosDeUso {
                     }
                 }
                 crate::proyector::TIPO_CATEGORIA_ELIMINADA => {
-                    let id = id_categoria_canonico(&codec::deserializar_categoria_eliminada(&e.datos)?);
+                    let id =
+                        id_categoria_canonico(&codec::deserializar_categoria_eliminada(&e.datos)?);
                     categorias.retain(|c| c.id != id || c.de_fabrica);
                 }
                 TIPO_MONEDA_BASE_CAMBIADA => {

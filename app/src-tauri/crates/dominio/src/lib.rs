@@ -1254,7 +1254,10 @@ pub struct CategoriaEliminada {
 }
 
 fn categoria_inexistente() -> Vec<ErrorDominio> {
-    vec![ErrorDominio::nuevo(Campo::Categoria, "La categoría no existe")]
+    vec![ErrorDominio::nuevo(
+        Campo::Categoria,
+        "La categoría no existe",
+    )]
 }
 
 /// Renombra una categoría o subcategoría. El nombre no puede estar vacío ni repetirse
@@ -3108,8 +3111,14 @@ mod tests {
     #[test]
     fn crear_categoria_valida() {
         let cats = categorias_de_fabrica();
-        let (cat, ev) = crear_categoria("cat-1".into(), "Mascotas", TipoMovimiento::Gasto, None, &cats)
-            .expect("debe crear categoría válida");
+        let (cat, ev) = crear_categoria(
+            "cat-1".into(),
+            "Mascotas",
+            TipoMovimiento::Gasto,
+            None,
+            &cats,
+        )
+        .expect("debe crear categoría válida");
 
         assert_eq!(cat.nombre, "Mascotas");
         assert_eq!(cat.tipo, TipoMovimiento::Gasto);
@@ -3129,8 +3138,14 @@ mod tests {
     #[test]
     fn crear_categoria_repetida_sin_distinguir_mayusculas_falla() {
         let cats = categorias_de_fabrica();
-        let err = crear_categoria("cat-3".into(), "alimentación", TipoMovimiento::Gasto, None, &cats)
-            .expect_err("categoría repetida debe fallar");
+        let err = crear_categoria(
+            "cat-3".into(),
+            "alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            &cats,
+        )
+        .expect_err("categoría repetida debe fallar");
         assert!(err.iter().any(|e| e.campo == Campo::Nombre));
     }
 
@@ -3255,7 +3270,10 @@ mod tests {
 
     #[test]
     fn normalizar_nombre_quita_acentos_y_mayusculas_pero_conserva_la_enie() {
-        assert_eq!(normalizar_nombre("  Mercado   del SÁBADO "), "mercado del sabado");
+        assert_eq!(
+            normalizar_nombre("  Mercado   del SÁBADO "),
+            "mercado del sabado"
+        );
         assert_eq!(normalizar_nombre("Año"), "año");
         assert_ne!(normalizar_nombre("año"), normalizar_nombre("ano"));
     }
@@ -3311,7 +3329,9 @@ mod tests {
     fn archivar_categoria_existente_pasa_e_inexistente_falla() {
         let cats = categorias_con_subcategorias();
         assert_eq!(
-            archivar_categoria("sub-2", &cats).expect("debe archivar").id_categoria,
+            archivar_categoria("sub-2", &cats)
+                .expect("debe archivar")
+                .id_categoria,
             "sub-2"
         );
         assert!(archivar_categoria("no-existe", &cats).is_err());

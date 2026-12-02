@@ -794,7 +794,10 @@ mod pruebas {
         let json_sub = serializar_categoria(&sub);
         assert_eq!(deserializar_evento_categoria(&json_sub).unwrap(), sub);
         assert_eq!(
-            deserializar_categoria(&json_sub).unwrap().id_padre.as_deref(),
+            deserializar_categoria(&json_sub)
+                .unwrap()
+                .id_padre
+                .as_deref(),
             Some("gasto:alimentacion")
         );
     }
@@ -926,7 +929,6 @@ mod pruebas {
     }
 }
 
-
 #[cfg(test)]
 mod pruebas_eventos_categoria {
     use super::*;
@@ -941,12 +943,16 @@ mod pruebas_eventos_categoria {
             deserializar_categoria_renombrada(&serializar_categoria_renombrada(&ren)).unwrap(),
             ("sub-1".to_string(), "Supermercado".to_string())
         );
-        let arc = dominio::CategoriaArchivada { id_categoria: "sub-2".to_string() };
+        let arc = dominio::CategoriaArchivada {
+            id_categoria: "sub-2".to_string(),
+        };
         assert_eq!(
             deserializar_categoria_archivada(&serializar_categoria_archivada(&arc)).unwrap(),
             "sub-2"
         );
-        let eli = dominio::CategoriaEliminada { id_categoria: "sub-3".to_string() };
+        let eli = dominio::CategoriaEliminada {
+            id_categoria: "sub-3".to_string(),
+        };
         assert_eq!(
             deserializar_categoria_eliminada(&serializar_categoria_eliminada(&eli)).unwrap(),
             "sub-3"

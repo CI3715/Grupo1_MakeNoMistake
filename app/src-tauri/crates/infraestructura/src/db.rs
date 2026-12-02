@@ -1585,12 +1585,21 @@ mod pruebas {
         };
 
         // renombrar
-        assert_eq!(renombrar_categoria(&conn, "sub-1", "Supermercado", "t").unwrap(), 1);
+        assert_eq!(
+            renombrar_categoria(&conn, "sub-1", "Supermercado", "t").unwrap(),
+            1
+        );
         assert_eq!(por_id("sub-1").nombre, "Supermercado");
-        assert_eq!(renombrar_categoria(&conn, "no-existe", "X", "t").unwrap(), 0);
+        assert_eq!(
+            renombrar_categoria(&conn, "no-existe", "X", "t").unwrap(),
+            0
+        );
 
         // archivar: la categoría y sus subcategorías; las demás siguen activas
-        assert_eq!(archivar_categoria(&conn, "gasto:alimentacion", "t").unwrap(), 2);
+        assert_eq!(
+            archivar_categoria(&conn, "gasto:alimentacion", "t").unwrap(),
+            2
+        );
         assert_eq!(por_id("gasto:alimentacion").estado, "inactiva");
         assert_eq!(por_id("sub-1").estado, "inactiva");
         assert_eq!(por_id("sub-2").estado, "activa");
@@ -1614,14 +1623,21 @@ mod pruebas {
             evento_origen: "gasto:alimentacion".into(),
             actualizado_en: "2026-01-01T00:00:00Z".into(),
         };
-        insertar_categoria(&conn, &fila("sub-1", Some("gasto:alimentacion"))).expect("subcategoría");
+        insertar_categoria(&conn, &fila("sub-1", Some("gasto:alimentacion")))
+            .expect("subcategoría");
         insertar_categoria(&conn, &fila("sub-2", None)).expect("de primer nivel");
         let lista = listar_categorias(&conn).expect("listar");
         let sub1 = lista.iter().find(|c| c.id == "sub-1").unwrap();
         assert_eq!(sub1.id_padre.as_deref(), Some("gasto:alimentacion"));
-        assert_eq!(lista.iter().find(|c| c.id == "sub-2").unwrap().id_padre, None);
+        assert_eq!(
+            lista.iter().find(|c| c.id == "sub-2").unwrap().id_padre,
+            None
+        );
         assert!(
-            lista.iter().filter(|c| c.es_fabrica == 1).all(|c| c.id_padre.is_none()),
+            lista
+                .iter()
+                .filter(|c| c.es_fabrica == 1)
+                .all(|c| c.id_padre.is_none()),
             "las categorías de fábrica no tienen padre"
         );
     }
@@ -1639,16 +1655,30 @@ mod pruebas {
              CREATE UNIQUE INDEX idx_categorias_nombre ON categorias (tipo, lower(nombre));",
         )
         .expect("armar el esquema anterior");
-        assert!(tipo_de_columna(&conn, "categorias", "id_padre").expect("leer columna").is_none());
+        assert!(
+            tipo_de_columna(&conn, "categorias", "id_padre")
+                .expect("leer columna")
+                .is_none()
+        );
 
         inicializar(&conn).expect("migrar al abrir");
-        assert!(tipo_de_columna(&conn, "categorias", "id_padre").expect("leer columna").is_some());
+        assert!(
+            tipo_de_columna(&conn, "categorias", "id_padre")
+                .expect("leer columna")
+                .is_some()
+        );
         assert_eq!(
-            contar("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_categorias_nombre'"),
+            contar(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_categorias_nombre'"
+            ),
             0,
             "el índice único por nombre debe desaparecer"
         );
-        assert_eq!(contar("SELECT COUNT(*) FROM categorias"), antes, "no se pierde ninguna categoría");
+        assert_eq!(
+            contar("SELECT COUNT(*) FROM categorias"),
+            antes,
+            "no se pierde ninguna categoría"
+        );
 
         inicializar(&conn).expect("una segunda apertura no debe romper nada");
     }

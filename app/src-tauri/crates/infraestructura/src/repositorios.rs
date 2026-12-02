@@ -1,7 +1,8 @@
 use crate::db::{self, insertar_evento};
 use aplicacion::proyector::{
-    self, catalogo_completo, decimales_de, moneda_base_cambiada, proyectar_categoria,
-    proyectar_cuenta, proyectar_moneda, proyectar_movimiento, proyectar_tasa, tasa_eliminada, categoria_renombrada, categoria_archivada, categoria_eliminada,
+    self, catalogo_completo, categoria_archivada, categoria_eliminada, categoria_renombrada,
+    decimales_de, moneda_base_cambiada, proyectar_categoria, proyectar_cuenta, proyectar_moneda,
+    proyectar_movimiento, proyectar_tasa, tasa_eliminada,
 };
 use aplicacion::puertos::{
     CategoriaProyectada, CuentaProyectada, ErrorRepositorio, EventoRegistrado, MonedaProyectada,
@@ -141,8 +142,8 @@ pub(crate) fn proyectar_evento(
     }
 
     if let Some(id) = categoria_archivada(evento).map_err(error_repo)? {
-        let cambiadas = db::archivar_categoria(conn, &id, &evento.momento_registro)
-            .map_err(error_repo)?;
+        let cambiadas =
+            db::archivar_categoria(conn, &id, &evento.momento_registro).map_err(error_repo)?;
         if cambiadas == 0 {
             return Err(ErrorRepositorio(format!("la categoría {id} no existe")));
         }
