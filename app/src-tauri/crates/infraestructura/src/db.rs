@@ -259,6 +259,22 @@ fn migrar_si_necesario(conn: &Connection) -> Result<()> {
         }
     }
 
+    // Entrega 9: `categorias` gana `id_padre` y pierde el índice único por (tipo, nombre):
+    // la unicidad entre hermanas la valida el dominio. Es una caché reconstruible.
+    let existe_categorias: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='categorias'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if existe_categorias > 0 {
+        if tipo_de_columna(conn, "categorias", "id_padre")?.is_none() {
+            conn.execute_batch("ALTER TABLE categorias ADD COLUMN id_padre TEXT;")?;
+        }
+        conn.execute_batch("DROP INDEX IF EXISTS idx_categorias_nombre;")?;
+    }
+
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
     Ok(())
 }
@@ -307,7 +323,8 @@ pub fn inicializar(conn: &Connection) -> Result<()> {
         );
 
         -- 4) Proyección: categorías de clasificación de movimientos.
-        --    La unicidad es por tipo: 'Otros gastos' y 'Otros ingresos' conviven.
+        --    `id_padre` es NULL en las de primer nivel. La unicidad entre hermanas la valida el
+        --    dominio (no hay índice único): dos dispositivos pueden crear el mismo nombre sin conexión.
         CREATE TABLE IF NOT EXISTS categorias (
             id             TEXT PRIMARY KEY,
             nombre         TEXT NOT NULL,
@@ -315,11 +332,10 @@ pub fn inicializar(conn: &Connection) -> Result<()> {
             es_fabrica     INTEGER NOT NULL DEFAULT 0 CHECK (es_fabrica IN (0,1)),
             estado         TEXT NOT NULL DEFAULT 'activa'
                                 CHECK (estado IN ('activa','inactiva')),
+            id_padre       TEXT,
             evento_origen  TEXT NOT NULL REFERENCES eventos(id),
             actualizado_en TEXT NOT NULL
         );
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_categorias_nombre
-            ON categorias (tipo, lower(nombre));
 
         -- 5) Proyección: movimientos de cada cuenta.
         --    - `monto` se guarda como entero en unidades mínimas de la moneda de la
@@ -812,6 +828,7 @@ pub struct CategoriaRow {
     pub tipo: String,
     pub es_fabrica: i64,
     pub estado: String,
+    pub id_padre: Option<String>,
     pub evento_origen: String,
     pub actualizado_en: String,
 }
@@ -819,8 +836,8 @@ pub struct CategoriaRow {
 /// Inserta una fila de proyección de categoría.
 pub fn insertar_categoria(conn: &Connection, c: &CategoriaRow) -> Result<()> {
     conn.execute(
-        "INSERT INTO categorias (id, nombre, tipo, es_fabrica, estado, evento_origen, actualizado_en)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO categorias (id, nombre, tipo, es_fabrica, estado, evento_origen, actualizado_en, id_padre)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO NOTHING",
         params![
             c.id,
@@ -830,6 +847,7 @@ pub fn insertar_categoria(conn: &Connection, c: &CategoriaRow) -> Result<()> {
             c.estado,
             c.evento_origen,
             c.actualizado_en,
+            c.id_padre,
         ],
     )?;
     Ok(())
@@ -838,7 +856,7 @@ pub fn insertar_categoria(conn: &Connection, c: &CategoriaRow) -> Result<()> {
 /// Lista todas las categorías proyectadas en orden de inserción (por `rowid`).
 pub fn listar_categorias(conn: &Connection) -> Result<Vec<CategoriaRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, nombre, tipo, es_fabrica, estado, evento_origen, actualizado_en
+        "SELECT id, nombre, tipo, es_fabrica, estado, evento_origen, actualizado_en, id_padre
          FROM categorias ORDER BY rowid ASC",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -848,6 +866,7 @@ pub fn listar_categorias(conn: &Connection) -> Result<Vec<CategoriaRow>> {
             tipo: r.get(2)?,
             es_fabrica: r.get(3)?,
             estado: r.get(4)?,
+            id_padre: r.get(7)?,
             evento_origen: r.get(5)?,
             actualizado_en: r.get(6)?,
         })
@@ -1486,18 +1505,82 @@ mod pruebas {
     }
 
     #[test]
-    fn categoria_repetida_en_el_mismo_tipo_falla() {
+    fn hermanas_con_el_mismo_nombre_conviven_en_la_proyeccion() {
+        // La unicidad entre hermanas la valida el dominio. La base debe aceptar duplicados:
+        // dos dispositivos pueden crear el mismo nombre sin conexión y se conservan ambos.
         let conn = conexion_vacia();
         sembrar_categorias_fabrica(&conn).expect("sembrar");
-        let err = conn.execute(
-            "INSERT INTO categorias (id, nombre, tipo, es_fabrica, evento_origen, actualizado_en)
-             VALUES ('otra', 'alimentación', 'egreso', 0, 'gasto:alimentacion', '2026-01-01T00:00:00Z')",
-            [],
-        );
+        let insertar = |id: &str, padre: &str| {
+            conn.execute(
+                "INSERT INTO categorias (id, nombre, tipo, es_fabrica, evento_origen, actualizado_en, id_padre)
+                 VALUES (?1, 'Mercado', 'egreso', 0, 'gasto:alimentacion', '2026-01-01T00:00:00Z', ?2)",
+                params![id, padre],
+            )
+        };
+        insertar("m1", "gasto:alimentacion").expect("primera");
+        insertar("m2", "gasto:alimentacion").expect("hermana duplicada (creada sin conexión)");
+        insertar("m3", "gasto:transporte").expect("mismo nombre bajo otro padre");
+        let total: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM categorias WHERE nombre = 'Mercado'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(total, 3);
+    }
+
+    #[test]
+    fn categoria_con_padre_se_guarda_y_se_lee() {
+        let conn = conexion_vacia();
+        sembrar_categorias_fabrica(&conn).expect("sembrar");
+        let fila = |id: &str, padre: Option<&str>| CategoriaRow {
+            id: id.into(),
+            nombre: "Mercado".into(),
+            tipo: "egreso".into(),
+            es_fabrica: 0,
+            estado: "activa".into(),
+            id_padre: padre.map(String::from),
+            evento_origen: "gasto:alimentacion".into(),
+            actualizado_en: "2026-01-01T00:00:00Z".into(),
+        };
+        insertar_categoria(&conn, &fila("sub-1", Some("gasto:alimentacion"))).expect("subcategoría");
+        insertar_categoria(&conn, &fila("sub-2", None)).expect("de primer nivel");
+        let lista = listar_categorias(&conn).expect("listar");
+        let sub1 = lista.iter().find(|c| c.id == "sub-1").unwrap();
+        assert_eq!(sub1.id_padre.as_deref(), Some("gasto:alimentacion"));
+        assert_eq!(lista.iter().find(|c| c.id == "sub-2").unwrap().id_padre, None);
         assert!(
-            err.is_err(),
-            "no debe repetirse el nombre dentro del mismo tipo"
+            lista.iter().filter(|c| c.es_fabrica == 1).all(|c| c.id_padre.is_none()),
+            "las categorías de fábrica no tienen padre"
         );
+    }
+
+    #[test]
+    fn base_con_esquema_anterior_se_migra_sin_perder_categorias() {
+        let conn = conexion_vacia();
+        sembrar_categorias_fabrica(&conn).expect("sembrar");
+        let contar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        let antes = contar("SELECT COUNT(*) FROM categorias");
+
+        // Simula una base de la Entrega 8: sin `id_padre` y con el índice único.
+        conn.execute_batch(
+            "ALTER TABLE categorias DROP COLUMN id_padre;
+             CREATE UNIQUE INDEX idx_categorias_nombre ON categorias (tipo, lower(nombre));",
+        )
+        .expect("armar el esquema anterior");
+        assert!(tipo_de_columna(&conn, "categorias", "id_padre").expect("leer columna").is_none());
+
+        inicializar(&conn).expect("migrar al abrir");
+        assert!(tipo_de_columna(&conn, "categorias", "id_padre").expect("leer columna").is_some());
+        assert_eq!(
+            contar("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_categorias_nombre'"),
+            0,
+            "el índice único por nombre debe desaparecer"
+        );
+        assert_eq!(contar("SELECT COUNT(*) FROM categorias"), antes, "no se pierde ninguna categoría");
+
+        inicializar(&conn).expect("una segunda apertura no debe romper nada");
     }
 
     #[test]

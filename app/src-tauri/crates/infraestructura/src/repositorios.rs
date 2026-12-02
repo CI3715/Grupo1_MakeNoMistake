@@ -125,6 +125,7 @@ pub(crate) fn proyectar_evento(
             tipo: categoria.tipo,
             es_fabrica: i64::from(categoria.es_fabrica),
             estado: categoria.estado,
+            id_padre: categoria.id_padre,
             evento_origen: evento.id.clone(),
             actualizado_en: evento.momento_registro.clone(),
         };
@@ -370,6 +371,7 @@ impl RepositorioEventos for RepositorioEventosSqlite {
                     tipo: r.tipo,
                     es_fabrica: r.es_fabrica != 0,
                     estado: r.estado,
+                    id_padre: r.id_padre,
                 })
                 .collect()),
             Err(e) => Err(ErrorRepositorio(e.to_string())),

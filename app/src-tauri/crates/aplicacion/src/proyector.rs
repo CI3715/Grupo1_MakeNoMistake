@@ -105,6 +105,7 @@ pub fn proyectar_categoria(
         tipo: categoria.tipo,
         es_fabrica: categoria.es_fabrica,
         estado: "activa".to_string(),
+        id_padre: categoria.id_padre.map(|p| id_categoria_canonico(&p)),
     }))
 }
 
