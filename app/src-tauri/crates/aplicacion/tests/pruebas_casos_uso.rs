@@ -1210,3 +1210,83 @@ fn eliminar_categoria_sin_uso_y_rechazos() {
         Err(ErrorAplicacion::Validacion(_))
     ));
 }
+
+fn nuevo_limite(id: &str, monto: &str, umbral: Option<u32>) -> aplicacion::NuevoLimite {
+    aplicacion::NuevoLimite {
+        id_categoria: id.to_string(),
+        monto: monto.to_string(),
+        umbral,
+    }
+}
+
+/// Límites: definir, cambiar en el mismo mes (queda uno solo), quitar y listar.
+#[test]
+fn limites_definir_cambiar_y_quitar() {
+    let mut app = preparar_entorno();
+    assert!(app.listar_limites().unwrap().is_empty());
+
+    let l = app
+        .definir_limite(nuevo_limite("gasto:alimentacion", "60000.00", None))
+        .unwrap();
+    assert_eq!(l.umbral, 80);
+    assert_eq!(l.monto, "60000.00");
+
+    app.definir_limite(nuevo_limite("gasto:alimentacion", "80000.00", Some(90)))
+        .unwrap();
+    let lista = app.listar_limites().unwrap();
+    assert_eq!(lista.len(), 1);
+    assert_eq!(lista[0].monto, "80000.00");
+    assert_eq!(lista[0].umbral, 90);
+
+    app.quitar_limite("gasto:alimentacion").unwrap();
+    assert!(app.listar_limites().unwrap().is_empty());
+    assert!(matches!(
+        app.quitar_limite("gasto:alimentacion"),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    assert_eq!(app.historial_de_limites().unwrap().len(), 3);
+}
+
+/// Límites inválidos se rechazan: monto, umbral, categoría de ingreso, inexistente y decimales.
+#[test]
+fn limites_invalidos_se_rechazan() {
+    let mut app = preparar_entorno();
+    for (id, monto, umbral) in [
+        ("gasto:alimentacion", "0", None),
+        ("gasto:alimentacion", "-5", None),
+        ("gasto:alimentacion", "abc", None),
+        ("gasto:alimentacion", "100", Some(0)),
+        ("gasto:alimentacion", "100", Some(100)),
+        ("gasto:alimentacion", "100.123", None),
+        ("ingreso:salario", "100", None),
+        ("no-existe", "100", None),
+    ] {
+        let r = app.definir_limite(nuevo_limite(id, monto, umbral));
+        assert!(
+            matches!(r, Err(ErrorAplicacion::Validacion(_))),
+            "{id} {monto} {umbral:?}"
+        );
+    }
+    assert!(app.listar_limites().unwrap().is_empty());
+}
+
+/// Una categoría que tuvo presupuesto no se elimina (ni aunque se quite el límite): se archiva.
+#[test]
+fn categoria_que_tuvo_presupuesto_no_se_elimina() {
+    let mut app = preparar_entorno();
+    let delivery = app
+        .crear_categoria(nueva_categoria_de_gasto("Delivery", Some("gasto:alimentacion")))
+        .unwrap();
+    app.definir_limite(nuevo_limite(&delivery.id, "5000.00", None))
+        .unwrap();
+    assert!(matches!(
+        app.eliminar_categoria(&delivery.id),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    app.quitar_limite(&delivery.id).unwrap();
+    assert!(matches!(
+        app.eliminar_categoria(&delivery.id),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    app.archivar_categoria(&delivery.id).unwrap();
+}

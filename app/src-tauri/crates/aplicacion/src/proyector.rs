@@ -34,6 +34,8 @@ pub const TIPO_TASA_ELIMINADA: &str = "TasaEliminada";
 pub const TIPO_CATEGORIA_RENOMBRADA: &str = "CategoriaRenombrada";
 pub const TIPO_CATEGORIA_ARCHIVADA: &str = "CategoriaArchivada";
 pub const TIPO_CATEGORIA_ELIMINADA: &str = "CategoriaEliminada";
+pub const TIPO_LIMITE_DEFINIDO: &str = "LimiteDefinido";
+pub const TIPO_LIMITE_QUITADO: &str = "LimiteQuitado";
 /// Identificador de tipo del evento que cambia la moneda base.
 pub const TIPO_MONEDA_BASE_CAMBIADA: &str = "MonedaBaseCambiada";
 /// Identificador de tipo del evento que crea una moneda propia.

@@ -35,6 +35,8 @@ pub enum Campo {
     Decimales,
     Monedas,
     Padre,
+    Umbral,
+    Mes,
 }
 
 impl Campo {
@@ -43,6 +45,8 @@ impl Campo {
         match self {
             Campo::Nombre => "nombre",
             Campo::Padre => "padre",
+            Campo::Umbral => "umbral",
+            Campo::Mes => "mes",
             Campo::Moneda => "moneda",
             Campo::SaldoInicial => "saldo_inicial",
             Campo::Cuenta => "cuenta",
@@ -1352,6 +1356,174 @@ pub fn eliminar_categoria(
     Ok(CategoriaEliminada {
         id_categoria: categoria.id.clone(),
     })
+}
+
+/// Evento: límite de gasto mensual de una categoría o subcategoría (RF-PRE-01). Rige desde el
+/// mes `desde` y se repite cada mes hasta que otro evento lo cambie o lo quite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimiteDefinido {
+    pub id_categoria: String,
+    /// Monto positivo en la moneda base.
+    pub monto: rust_decimal::Decimal,
+    /// Umbral de aviso en porcentaje entero, de 1 a 99.
+    pub umbral: u32,
+    /// Mes desde el que rige, `AAAA-MM`.
+    pub desde: String,
+}
+
+/// Evento: la categoría deja de tener límite desde el mes `desde` (`AAAA-MM`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimiteQuitado {
+    pub id_categoria: String,
+    pub desde: String,
+}
+
+/// Un cambio en el historial de límites, en el orden en que se registró.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CambioLimite {
+    Definido(LimiteDefinido),
+    Quitado(LimiteQuitado),
+}
+
+impl CambioLimite {
+    pub fn id_categoria(&self) -> &str {
+        match self {
+            CambioLimite::Definido(l) => &l.id_categoria,
+            CambioLimite::Quitado(q) => &q.id_categoria,
+        }
+    }
+
+    pub fn desde(&self) -> &str {
+        match self {
+            CambioLimite::Definido(l) => &l.desde,
+            CambioLimite::Quitado(q) => &q.desde,
+        }
+    }
+}
+
+/// Valida que `mes` tenga el formato `AAAA-MM` con un mes entre 01 y 12.
+pub fn validar_mes(mes: &str) -> Result<(), ErrorDominio> {
+    let err = || ErrorDominio::nuevo(Campo::Mes, "El mes debe tener el formato AAAA-MM");
+    let b = mes.as_bytes();
+    if b.len() != 7 || b[4] != b'-' {
+        return Err(err());
+    }
+    if !b[..4].iter().all(|c| c.is_ascii_digit()) || !b[5..].iter().all(|c| c.is_ascii_digit()) {
+        return Err(err());
+    }
+    let numero: u32 = mes[5..].parse().map_err(|_| err())?;
+    if !(1..=12).contains(&numero) {
+        return Err(err());
+    }
+    Ok(())
+}
+
+fn categoria_de_gasto_para_limite(
+    id_categoria: &str,
+    categorias_existentes: &[Categoria],
+    errores: &mut Vec<ErrorDominio>,
+) {
+    match categorias_existentes.iter().find(|c| c.id == id_categoria) {
+        None => errores.push(ErrorDominio::nuevo(Campo::Categoria, "La categoría no existe")),
+        Some(c) if c.tipo != TipoMovimiento::Gasto => errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "Solo las categorías de gasto pueden tener un límite",
+        )),
+        Some(_) => {}
+    }
+}
+
+/// Define el límite mensual de una categoría o subcategoría de gasto: monto mayor que cero,
+/// umbral de 1 a 99 y mes `AAAA-MM` desde el que rige.
+pub fn definir_limite(
+    id_categoria: &str,
+    monto: &str,
+    umbral: u32,
+    desde: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<LimiteDefinido, Vec<ErrorDominio>> {
+    let mut errores: Vec<ErrorDominio> = Vec::new();
+    categoria_de_gasto_para_limite(id_categoria, categorias_existentes, &mut errores);
+
+    let monto_decimal = match monto.trim().parse::<rust_decimal::Decimal>() {
+        Ok(m) if m > rust_decimal::Decimal::ZERO => Some(m),
+        Ok(_) => {
+            errores.push(ErrorDominio::nuevo(
+                Campo::Monto,
+                "El límite debe ser mayor que cero",
+            ));
+            None
+        }
+        Err(_) => {
+            errores.push(ErrorDominio::nuevo(
+                Campo::Monto,
+                "El límite debe ser un número",
+            ));
+            None
+        }
+    };
+    if !(1..=99).contains(&umbral) {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Umbral,
+            "El umbral de aviso debe estar entre 1% y 99%",
+        ));
+    }
+    if let Err(e) = validar_mes(desde) {
+        errores.push(e);
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
+    let Some(monto) = monto_decimal else {
+        return Err(errores);
+    };
+    Ok(LimiteDefinido {
+        id_categoria: id_categoria.to_string(),
+        monto,
+        umbral,
+        desde: desde.to_string(),
+    })
+}
+
+/// Quita el límite de una categoría desde el mes `desde`; los meses anteriores lo conservan.
+pub fn quitar_limite(
+    id_categoria: &str,
+    desde: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<LimiteQuitado, Vec<ErrorDominio>> {
+    let mut errores: Vec<ErrorDominio> = Vec::new();
+    categoria_de_gasto_para_limite(id_categoria, categorias_existentes, &mut errores);
+    if let Err(e) = validar_mes(desde) {
+        errores.push(e);
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
+    Ok(LimiteQuitado {
+        id_categoria: id_categoria.to_string(),
+        desde: desde.to_string(),
+    })
+}
+
+/// Límite que rige en `mes` (`AAAA-MM`) para una categoría. `historial` va en el orden en que se
+/// registraron los cambios: gana el último que aplica (`desde` menor o igual al mes). Un cambio
+/// posterior no altera los meses anteriores. Devuelve `None` si no hay límite ese mes.
+pub fn limite_vigente<'a>(
+    historial: &'a [CambioLimite],
+    id_categoria: &str,
+    mes: &str,
+) -> Option<&'a LimiteDefinido> {
+    let mut vigente = None;
+    for cambio in historial {
+        if cambio.id_categoria() != id_categoria || cambio.desde() > mes {
+            continue;
+        }
+        vigente = match cambio {
+            CambioLimite::Definido(l) => Some(l),
+            CambioLimite::Quitado(_) => None,
+        };
+    }
+    vigente
 }
 
 /// Devuelve el catálogo de categorías predefinidas de fábrica (7 de gasto y 4 de ingreso).
@@ -3276,6 +3448,85 @@ mod tests {
         );
         assert_eq!(normalizar_nombre("Año"), "año");
         assert_ne!(normalizar_nombre("año"), normalizar_nombre("ano"));
+    }
+
+    #[test]
+    fn definir_limite_valido_en_categoria_y_en_subcategoria() {
+        let cats = categorias_con_subcategorias();
+        let l = definir_limite("gasto:alimentacion", "60000.00", 80, "2026-11", &cats)
+            .expect("debe definir el límite");
+        assert_eq!(l.id_categoria, "gasto:alimentacion");
+        assert_eq!(l.monto, rust_decimal_macros::dec!(60000.00));
+        assert_eq!(l.umbral, 80);
+        assert_eq!(l.desde, "2026-11");
+        assert!(definir_limite("sub-1", " 150.5 ", 1, "2026-11", &cats).is_ok());
+        assert!(definir_limite("sub-1", "150.5", 99, "2026-11", &cats).is_ok());
+    }
+
+    #[test]
+    fn definir_limite_rechaza_indicando_el_campo() {
+        let cats = categorias_con_subcategorias();
+        let campos = |r: Result<LimiteDefinido, Vec<ErrorDominio>>| -> Vec<Campo> {
+            r.expect_err("debe rechazarse")
+                .into_iter()
+                .map(|e| e.campo)
+                .collect()
+        };
+        for monto in ["0", "-5", "abc", ""] {
+            let r = definir_limite("gasto:alimentacion", monto, 80, "2026-11", &cats);
+            assert!(campos(r).contains(&Campo::Monto), "monto {monto:?}");
+        }
+        for umbral in [0, 100] {
+            let r = definir_limite("gasto:alimentacion", "100", umbral, "2026-11", &cats);
+            assert!(campos(r).contains(&Campo::Umbral), "umbral {umbral}");
+        }
+        for mes in ["2026-13", "2026-00", "2026-1", "nov", "2026/11"] {
+            let r = definir_limite("gasto:alimentacion", "100", 80, mes, &cats);
+            assert!(campos(r).contains(&Campo::Mes), "mes {mes:?}");
+        }
+        for id in ["no-existe", "ingreso:salario"] {
+            let r = definir_limite(id, "100", 80, "2026-11", &cats);
+            assert!(campos(r).contains(&Campo::Categoria), "categoría {id:?}");
+        }
+    }
+
+    #[test]
+    fn quitar_limite_valida_categoria_y_mes() {
+        let cats = categorias_con_subcategorias();
+        let q = quitar_limite("sub-2", "2026-12", &cats).expect("debe quitar");
+        assert_eq!(q.id_categoria, "sub-2");
+        assert_eq!(q.desde, "2026-12");
+        assert!(quitar_limite("no-existe", "2026-12", &cats).is_err());
+        assert!(quitar_limite("sub-2", "diciembre", &cats).is_err());
+    }
+
+    #[test]
+    fn limite_vigente_sigue_los_cambios_mes_a_mes() {
+        let d = |s: &str| s.parse::<rust_decimal::Decimal>().unwrap();
+        let definido = |monto: &str, desde: &str| {
+            CambioLimite::Definido(LimiteDefinido {
+                id_categoria: "gasto:alimentacion".into(),
+                monto: d(monto),
+                umbral: 80,
+                desde: desde.into(),
+            })
+        };
+        let historial = vec![
+            definido("60000.00", "2026-10"),
+            definido("80000.00", "2026-11"),
+            CambioLimite::Quitado(LimiteQuitado {
+                id_categoria: "gasto:alimentacion".into(),
+                desde: "2026-12".into(),
+            }),
+        ];
+        let monto_en =
+            |mes: &str| limite_vigente(&historial, "gasto:alimentacion", mes).map(|l| l.monto);
+        assert_eq!(monto_en("2026-09"), None);
+        assert_eq!(monto_en("2026-10"), Some(d("60000.00")));
+        assert_eq!(monto_en("2026-11"), Some(d("80000.00")));
+        assert_eq!(monto_en("2026-12"), None);
+        assert_eq!(monto_en("2027-01"), None);
+        assert!(limite_vigente(&historial, "gasto:transporte", "2026-11").is_none());
     }
 
     fn categorias_con_subcategorias() -> Vec<Categoria> {
