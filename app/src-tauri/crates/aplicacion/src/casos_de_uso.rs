@@ -651,7 +651,7 @@ impl CasosDeUso {
             .find(|m| m.codigo.eq_ignore_ascii_case(&estado.moneda_base))
             .map(|m| m.decimales)
             .unwrap_or(2);
-        if ev.monto.scale() > u32::from(decs) {
+        if ev.monto.scale() > decs {
             return Err(ErrorAplicacion::Validacion(vec![ErrorValidacion {
                 campo: Some("monto".to_string()),
                 mensaje: format!("El límite admite como máximo {decs} decimales en la moneda base"),
