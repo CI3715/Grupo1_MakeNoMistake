@@ -1233,6 +1233,124 @@ pub fn crear_categoria(
     Ok((categoria, evento))
 }
 
+/// Evento: una categoría cambió de nombre. Los movimientos guardan el id, no el nombre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaRenombrada {
+    pub id_categoria: String,
+    pub nombre: String,
+}
+
+/// Evento: una categoría deja de ofrecerse para movimientos nuevos (sus subcategorías,
+/// por derivación). Sus movimientos y su historial se conservan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaArchivada {
+    pub id_categoria: String,
+}
+
+/// Evento: se eliminó una categoría que nunca tuvo movimientos ni presupuesto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaEliminada {
+    pub id_categoria: String,
+}
+
+fn categoria_inexistente() -> Vec<ErrorDominio> {
+    vec![ErrorDominio::nuevo(Campo::Categoria, "La categoría no existe")]
+}
+
+/// Renombra una categoría o subcategoría. El nombre no puede estar vacío ni repetirse
+/// entre hermanas (mismo padre y tipo, sin distinguir mayúsculas ni acentos).
+pub fn renombrar_categoria(
+    id_categoria: &str,
+    nombre_nuevo: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<CategoriaRenombrada, Vec<ErrorDominio>> {
+    let Some(categoria) = categorias_existentes.iter().find(|c| c.id == id_categoria) else {
+        return Err(categoria_inexistente());
+    };
+
+    let nombre_limpio = nombre_nuevo.trim().to_string();
+    if nombre_limpio.is_empty() {
+        return Err(vec![ErrorDominio::nuevo(
+            Campo::Nombre,
+            "El nombre de la categoría no puede estar vacío",
+        )]);
+    }
+    let normalizado = normalizar_nombre(&nombre_limpio);
+    let repetido = categorias_existentes.iter().any(|c| {
+        c.id != categoria.id
+            && c.tipo == categoria.tipo
+            && c.id_padre == categoria.id_padre
+            && normalizar_nombre(&c.nombre) == normalizado
+    });
+    if repetido {
+        return Err(vec![ErrorDominio::nuevo(
+            Campo::Nombre,
+            "Ya existe una categoría con ese nombre en el mismo nivel",
+        )]);
+    }
+
+    Ok(CategoriaRenombrada {
+        id_categoria: categoria.id.clone(),
+        nombre: nombre_limpio,
+    })
+}
+
+/// Archiva una categoría: deja de ofrecerse para movimientos nuevos y en las sugerencias.
+pub fn archivar_categoria(
+    id_categoria: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<CategoriaArchivada, Vec<ErrorDominio>> {
+    match categorias_existentes.iter().find(|c| c.id == id_categoria) {
+        Some(c) => Ok(CategoriaArchivada {
+            id_categoria: c.id.clone(),
+        }),
+        None => Err(categoria_inexistente()),
+    }
+}
+
+/// Elimina una categoría solo si nunca tuvo movimientos ni presupuesto (lo informa quien
+/// llama). Las de fábrica y las que tienen subcategorías no se eliminan: se archivan.
+pub fn eliminar_categoria(
+    id_categoria: &str,
+    categorias_existentes: &[Categoria],
+    tuvo_movimientos: bool,
+    tuvo_presupuesto: bool,
+) -> Result<CategoriaEliminada, Vec<ErrorDominio>> {
+    let Some(categoria) = categorias_existentes.iter().find(|c| c.id == id_categoria) else {
+        return Err(categoria_inexistente());
+    };
+
+    let mut errores: Vec<ErrorDominio> = Vec::new();
+    if categoria.de_fabrica {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "Las categorías de fábrica no se eliminan. Archívala si ya no la quieres",
+        ));
+    }
+    if categorias_existentes
+        .iter()
+        .any(|c| c.id_padre.as_deref() == Some(categoria.id.as_str()))
+    {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "La categoría tiene subcategorías y no se puede eliminar. Archívala en su lugar",
+        ));
+    }
+    if tuvo_movimientos || tuvo_presupuesto {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "No se puede eliminar una categoría que tuvo movimientos o presupuesto. Archívala en su lugar",
+        ));
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
+
+    Ok(CategoriaEliminada {
+        id_categoria: categoria.id.clone(),
+    })
+}
+
 /// Devuelve el catálogo de categorías predefinidas de fábrica (7 de gasto y 4 de ingreso).
 pub fn categorias_de_fabrica() -> Vec<Categoria> {
     vec![
@@ -3140,6 +3258,91 @@ mod tests {
         assert_eq!(normalizar_nombre("  Mercado   del SÁBADO "), "mercado del sabado");
         assert_eq!(normalizar_nombre("Año"), "año");
         assert_ne!(normalizar_nombre("año"), normalizar_nombre("ano"));
+    }
+
+    fn categorias_con_subcategorias() -> Vec<Categoria> {
+        let mut cats = categorias_de_fabrica();
+        for (id, nombre) in [("sub-1", "Mercado"), ("sub-2", "Delivery")] {
+            let (c, _) = crear_categoria(
+                id.into(),
+                nombre,
+                TipoMovimiento::Gasto,
+                Some("gasto:alimentacion"),
+                &cats,
+            )
+            .expect("debe crear la subcategoría");
+            cats.push(c);
+        }
+        cats
+    }
+
+    #[test]
+    fn renombrar_categoria_devuelve_el_evento_con_el_nombre_limpio() {
+        let cats = categorias_con_subcategorias();
+        let ev = renombrar_categoria("sub-1", "  Supermercado ", &cats).expect("debe renombrar");
+        assert_eq!(ev.id_categoria, "sub-1");
+        assert_eq!(ev.nombre, "Supermercado");
+    }
+
+    #[test]
+    fn renombrar_al_nombre_de_una_hermana_falla() {
+        let cats = categorias_con_subcategorias();
+        let err = renombrar_categoria("sub-1", "DELIVERY", &cats)
+            .expect_err("no puede repetir a su hermana");
+        assert!(err.iter().any(|e| e.campo == Campo::Nombre));
+    }
+
+    #[test]
+    fn renombrar_cambiando_solo_mayusculas_o_acentos_de_su_propio_nombre_pasa() {
+        let cats = categorias_con_subcategorias();
+        assert!(renombrar_categoria("sub-1", "MÉRCADO", &cats).is_ok());
+    }
+
+    #[test]
+    fn renombrar_con_nombre_vacio_o_categoria_inexistente_falla() {
+        let cats = categorias_con_subcategorias();
+        let vacio = renombrar_categoria("sub-1", "   ", &cats).expect_err("nombre vacío");
+        assert!(vacio.iter().any(|e| e.campo == Campo::Nombre));
+        let falta = renombrar_categoria("no-existe", "Algo", &cats).expect_err("no existe");
+        assert!(falta.iter().any(|e| e.campo == Campo::Categoria));
+    }
+
+    #[test]
+    fn archivar_categoria_existente_pasa_e_inexistente_falla() {
+        let cats = categorias_con_subcategorias();
+        assert_eq!(
+            archivar_categoria("sub-2", &cats).expect("debe archivar").id_categoria,
+            "sub-2"
+        );
+        assert!(archivar_categoria("no-existe", &cats).is_err());
+    }
+
+    #[test]
+    fn eliminar_categoria_sin_uso_pasa() {
+        let cats = categorias_con_subcategorias();
+        let ev = eliminar_categoria("sub-2", &cats, false, false).expect("sin uso se elimina");
+        assert_eq!(ev.id_categoria, "sub-2");
+    }
+
+    #[test]
+    fn eliminar_categoria_con_movimientos_o_presupuesto_se_rechaza() {
+        let cats = categorias_con_subcategorias();
+        for (movimientos, presupuesto) in [(true, false), (false, true), (true, true)] {
+            let err = eliminar_categoria("sub-2", &cats, movimientos, presupuesto)
+                .expect_err("debe rechazarse");
+            assert!(err.iter().any(|e| e.campo == Campo::Categoria));
+        }
+    }
+
+    #[test]
+    fn eliminar_categoria_de_fabrica_o_con_subcategorias_se_rechaza() {
+        let cats = categorias_con_subcategorias();
+        // "gasto:alimentacion" es de fábrica y además tiene subcategorías.
+        let err = eliminar_categoria("gasto:alimentacion", &cats, false, false)
+            .expect_err("debe rechazarse");
+        assert!(err.iter().any(|e| e.campo == Campo::Categoria));
+        // "gasto:transporte" es de fábrica, sin subcategorías.
+        assert!(eliminar_categoria("gasto:transporte", &cats, false, false).is_err());
     }
 
     // ── Pruebas de Registrar Movimiento ──
