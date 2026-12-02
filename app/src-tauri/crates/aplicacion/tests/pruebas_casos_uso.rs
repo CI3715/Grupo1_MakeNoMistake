@@ -429,6 +429,7 @@ fn categorias_y_previsualizacion_de_saldo_negativo() {
         .crear_categoria(NuevaCategoria {
             nombre: "Mascotas".to_string(),
             tipo: "gasto".to_string(),
+            id_padre: None,
         })
         .unwrap();
     assert!(!nueva.de_fabrica);
@@ -438,6 +439,7 @@ fn categorias_y_previsualizacion_de_saldo_negativo() {
     let repetida = app.crear_categoria(NuevaCategoria {
         nombre: "  mAsCoTaS ".to_string(),
         tipo: "gasto".to_string(),
+        id_padre: None,
     });
     assert!(matches!(repetida, Err(ErrorAplicacion::Validacion(_))));
 
@@ -1143,4 +1145,68 @@ fn test_entrega4_fecha_corte_patrimonio() {
         .consultar_patrimonio(Some("2026-10-24".into()))
         .unwrap_err();
     assert!(matches!(err_futura, ErrorAplicacion::Validacion(_)));
+}
+
+fn nueva_categoria_de_gasto(nombre: &str, id_padre: Option<&str>) -> NuevaCategoria {
+    NuevaCategoria {
+        nombre: nombre.to_string(),
+        tipo: "gasto".to_string(),
+        id_padre: id_padre.map(String::from),
+    }
+}
+
+/// Subcategorías: padre guardado, hermanas repetidas rechazadas, tercer nivel rechazado,
+/// renombrar y archivar (el padre archiva a sus hijas; archivar dos veces no falla).
+#[test]
+fn subcategorias_renombrar_y_archivar() {
+    let mut app = preparar_entorno();
+    let hogar = app.crear_categoria(nueva_categoria_de_gasto("Hogar", None)).unwrap();
+    let alquiler = app
+        .crear_categoria(nueva_categoria_de_gasto("Alquiler", Some(&hogar.id)))
+        .unwrap();
+    assert_eq!(alquiler.id_padre.as_deref(), Some(hogar.id.as_str()));
+
+    // Hermana repetida (sin mayúsculas ni acentos): rechazada. Mismo nombre bajo otro padre: pasa.
+    let repetida = app.crear_categoria(nueva_categoria_de_gasto("  ALQUILÉR ", Some(&hogar.id)));
+    assert!(matches!(repetida, Err(ErrorAplicacion::Validacion(_))));
+    assert!(app
+        .crear_categoria(nueva_categoria_de_gasto("Alquiler", Some("gasto:transporte")))
+        .is_ok());
+
+    // Tercer nivel: rechazado.
+    let tercer_nivel = app.crear_categoria(nueva_categoria_de_gasto("Luz", Some(&alquiler.id)));
+    assert!(matches!(tercer_nivel, Err(ErrorAplicacion::Validacion(_))));
+
+    // Renombrar.
+    app.renombrar_categoria(&alquiler.id, "Renta").unwrap();
+    let lista = app.listar_categorias().unwrap();
+    assert_eq!(lista.iter().find(|c| c.id == alquiler.id).unwrap().nombre, "Renta");
+
+    // Archivar el padre archiva a sus hijas; repetir la orden no falla.
+    app.archivar_categoria(&hogar.id).unwrap();
+    app.archivar_categoria(&hogar.id).unwrap();
+    let lista = app.listar_categorias().unwrap();
+    assert!(lista.iter().find(|c| c.id == hogar.id).unwrap().archivada);
+    assert!(lista.iter().find(|c| c.id == alquiler.id).unwrap().archivada);
+    assert!(!lista.iter().find(|c| c.id == "gasto:transporte").unwrap().archivada);
+}
+
+/// Eliminar: una categoría sin uso se elimina; las de fábrica y las inexistentes se rechazan.
+#[test]
+fn eliminar_categoria_sin_uso_y_rechazos() {
+    let mut app = preparar_entorno();
+    let delivery = app
+        .crear_categoria(nueva_categoria_de_gasto("Delivery", Some("gasto:alimentacion")))
+        .unwrap();
+    app.eliminar_categoria(&delivery.id).unwrap();
+    assert!(!app.listar_categorias().unwrap().iter().any(|c| c.id == delivery.id));
+
+    assert!(matches!(
+        app.eliminar_categoria("gasto:transporte"),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    assert!(matches!(
+        app.renombrar_categoria("no-existe", "Algo"),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
 }

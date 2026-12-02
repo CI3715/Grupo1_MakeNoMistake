@@ -81,6 +81,10 @@ pub struct CategoriaDto {
     pub nombre: String,
     pub tipo: String,
     pub de_fabrica: bool,
+    /// Id de la categoría padre; `null` si es de primer nivel.
+    pub id_padre: Option<String>,
+    /// `true` si está archivada (ella o su padre): no se ofrece para movimientos nuevos.
+    pub archivada: bool,
 }
 
 /// Datos para crear una categoría propia. `tipo`: "gasto" o "ingreso".
@@ -91,6 +95,9 @@ pub struct NuevaCategoriaDto {
     pub nombre: String,
     #[serde(default)]
     pub tipo: String,
+    /// Id de la categoría padre para crear una subcategoría; ausente o `null` para una de primer nivel.
+    #[serde(default)]
+    pub id_padre: Option<String>,
 }
 
 /// Datos de un gasto o un ingreso nuevo (también para previsualizarlo).
@@ -265,6 +272,8 @@ impl From<aplicacion::CategoriaListada> for CategoriaDto {
             nombre: c.nombre,
             tipo: c.tipo,
             de_fabrica: c.de_fabrica,
+            id_padre: c.id_padre,
+            archivada: c.archivada,
         }
     }
 }
@@ -364,6 +373,7 @@ impl From<NuevaCategoriaDto> for aplicacion::NuevaCategoria {
         aplicacion::NuevaCategoria {
             nombre: d.nombre,
             tipo: d.tipo,
+            id_padre: d.id_padre,
         }
     }
 }
@@ -692,9 +702,46 @@ mod tests {
             nombre: "Alimentación".into(),
             tipo: "gasto".into(),
             de_fabrica: true,
+            id_padre: None,
+            archivada: false,
         };
         let v = serde_json::to_value(c).unwrap();
-        assert_eq!(claves(&v), vec!["de_fabrica", "id", "nombre", "tipo"]);
+        assert_eq!(
+            claves(&v),
+            vec!["archivada", "de_fabrica", "id", "id_padre", "nombre", "tipo"]
+        );
+        // `id_padre` viaja siempre: `null` en las de primer nivel.
+        assert!(v["id_padre"].is_null());
+        assert_eq!(v["archivada"], json!(false));
+    }
+
+    #[test]
+    fn una_subcategoria_lleva_el_id_de_su_padre_en_el_json() {
+        let c = CategoriaDto {
+            id: "sub-1".into(),
+            nombre: "Mercado".into(),
+            tipo: "gasto".into(),
+            de_fabrica: false,
+            id_padre: Some("gasto:alimentacion".into()),
+            archivada: true,
+        };
+        let v = serde_json::to_value(c).unwrap();
+        assert_eq!(v["id_padre"], json!("gasto:alimentacion"));
+        assert_eq!(v["archivada"], json!(true));
+    }
+
+    #[test]
+    fn la_entrada_de_categoria_acepta_id_padre_y_es_opcional() {
+        let sin: NuevaCategoriaDto = serde_json::from_value(json!({"nombre": "Hogar"})).unwrap();
+        assert!(sin.id_padre.is_none());
+        let nulo: NuevaCategoriaDto =
+            serde_json::from_value(json!({"nombre": "Hogar", "id_padre": null})).unwrap();
+        assert!(nulo.id_padre.is_none());
+        let con: NuevaCategoriaDto = serde_json::from_value(
+            json!({"nombre": "Mercado", "tipo": "gasto", "id_padre": "gasto:alimentacion"}),
+        )
+        .unwrap();
+        assert_eq!(con.id_padre.as_deref(), Some("gasto:alimentacion"));
     }
 
     #[test]

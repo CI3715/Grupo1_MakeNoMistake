@@ -126,6 +126,9 @@ pub struct NuevaCategoria {
     pub nombre: String,
     /// Tipo de movimiento al que pertenece (`"ingreso"` o `"gasto"`).
     pub tipo: String,
+    /// Id de la categoría padre para crear una subcategoría; `None` para una de primer nivel.
+    #[serde(default)]
+    pub id_padre: Option<String>,
 }
 
 /// Registro interno de un movimiento original proyectado junto con su orden de inserción.
@@ -465,14 +468,18 @@ impl CasosDeUso {
     /// Lista todas las categorías disponibles (las 11 de fábrica más las creadas por el usuario).
     pub fn listar_categorias(&self) -> Result<Vec<CategoriaListada>, ErrorAplicacion> {
         let estado = self.proyectar_libro()?;
+        let archivadas = estado.archivadas;
         Ok(estado
             .categorias
             .into_iter()
             .map(|c| CategoriaListada {
+                archivada: archivadas.contains(&c.id)
+                    || c.id_padre.as_ref().is_some_and(|p| archivadas.contains(p)),
                 id: c.id,
                 nombre: c.nombre,
                 tipo: codec::tipo_movimiento_a_texto(&c.tipo).to_string(),
                 de_fabrica: c.de_fabrica,
+                id_padre: c.id_padre,
             })
             .collect())
     }
@@ -484,6 +491,10 @@ impl CasosDeUso {
         entrada: NuevaCategoria,
     ) -> Result<CategoriaListada, ErrorAplicacion> {
         let estado = self.proyectar_libro()?;
+        let id_padre = entrada
+            .id_padre
+            .as_deref()
+            .map(|p| id_categoria_canonico(p.trim()));
         let tipo_res = codec::texto_a_tipo_movimiento(&entrada.tipo);
 
         match tipo_res {
@@ -492,7 +503,7 @@ impl CasosDeUso {
                     String::new(),
                     &entrada.nombre,
                     tipo,
-                    None,
+                    id_padre.as_deref(),
                     &estado.categorias,
                 )
                 .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
@@ -515,6 +526,8 @@ impl CasosDeUso {
                     nombre: cat.nombre,
                     tipo: codec::tipo_movimiento_a_texto(&cat.tipo).to_string(),
                     de_fabrica: cat.de_fabrica,
+                    id_padre: cat.id_padre,
+                    archivada: false,
                 })
             }
             Err(_) => {

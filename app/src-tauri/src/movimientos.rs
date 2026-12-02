@@ -57,12 +57,7 @@ fn crear_cat(
 ) -> Result<CategoriaDto, ErroresDto> {
     bloquear(casos)
         .crear_categoria(datos.into())
-        .map(|c| CategoriaDto {
-            id: c.id,
-            nombre: c.nombre,
-            tipo: c.tipo,
-            de_fabrica: c.de_fabrica,
-        })
+        .map(CategoriaDto::from)
         .map_err(ErroresDto::from)
 }
 
@@ -117,6 +112,42 @@ pub fn crear_categoria(
     datos: NuevaCategoriaDto,
 ) -> Result<CategoriaDto, ErroresDto> {
     crear_cat(&estado, datos)
+}
+
+/// Renombra una categoría o subcategoría. Se invoca con `invoke('renombrar_categoria', { id, nombre })`.
+#[tauri::command]
+pub fn renombrar_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    id: String,
+    nombre: String,
+) -> Result<(), ErroresDto> {
+    bloquear(&estado)
+        .renombrar_categoria(&id, &nombre)
+        .map_err(ErroresDto::from)
+}
+
+/// Archiva una categoría (y sus subcategorías): deja de ofrecerse para movimientos nuevos.
+/// Se invoca con `invoke('archivar_categoria', { id })`.
+#[tauri::command]
+pub fn archivar_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    id: String,
+) -> Result<(), ErroresDto> {
+    bloquear(&estado)
+        .archivar_categoria(&id)
+        .map_err(ErroresDto::from)
+}
+
+/// Elimina una categoría que nunca tuvo movimientos ni presupuesto; si los tuvo, se rechaza
+/// y el mensaje ofrece archivarla. Se invoca con `invoke('eliminar_categoria', { id })`.
+#[tauri::command]
+pub fn eliminar_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    id: String,
+) -> Result<(), ErroresDto> {
+    bloquear(&estado)
+        .eliminar_categoria(&id)
+        .map_err(ErroresDto::from)
 }
 
 /// Detalle de una cuenta: saldo, composición y movimientos. Se invoca con
@@ -214,6 +245,7 @@ mod tests {
     fn una_categoria_propia_aparece_en_la_lista_y_no_se_repite() {
         let c = casos();
         let nueva = |nombre: &str| NuevaCategoriaDto {
+            id_padre: None,
             nombre: nombre.into(),
             tipo: "gasto".into(),
         };

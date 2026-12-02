@@ -87,6 +87,7 @@ pub fn libro_completo() -> CasosDeUso {
         .crear_categoria(NuevaCategoria {
             nombre: "Mascotas \"y\" más".to_string(),
             tipo: "gasto".to_string(),
+            id_padre: None,
         })
         .unwrap()
         .id;
