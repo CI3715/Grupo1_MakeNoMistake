@@ -526,6 +526,42 @@ pub fn deserializar_tasa_registrada(datos: &str) -> Result<TasaRegistradaDatos, 
     })
 }
 
+/// Serializa un evento `CategoriaRenombrada`.
+pub fn serializar_categoria_renombrada(evento: &dominio::CategoriaRenombrada) -> String {
+    json!({ "id_categoria": evento.id_categoria, "nombre": evento.nombre }).to_string()
+}
+
+/// Deserializa un evento `CategoriaRenombrada`: devuelve `(id_categoria, nombre)`.
+pub fn deserializar_categoria_renombrada(datos: &str) -> Result<(String, String), ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    Ok((texto(&valor, "id_categoria")?, texto(&valor, "nombre")?))
+}
+
+/// Serializa un evento `CategoriaArchivada`.
+pub fn serializar_categoria_archivada(evento: &dominio::CategoriaArchivada) -> String {
+    json!({ "id_categoria": evento.id_categoria }).to_string()
+}
+
+/// Deserializa un evento `CategoriaArchivada` y devuelve el id de la categoría.
+pub fn deserializar_categoria_archivada(datos: &str) -> Result<String, ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    texto(&valor, "id_categoria")
+}
+
+/// Serializa un evento `CategoriaEliminada`.
+pub fn serializar_categoria_eliminada(evento: &dominio::CategoriaEliminada) -> String {
+    json!({ "id_categoria": evento.id_categoria }).to_string()
+}
+
+/// Deserializa un evento `CategoriaEliminada` y devuelve el id de la categoría.
+pub fn deserializar_categoria_eliminada(datos: &str) -> Result<String, ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    texto(&valor, "id_categoria")
+}
+
 /// Serializa un evento `TasaEliminada`.
 pub fn serializar_tasa_eliminada(tasa_id: &str) -> String {
     json!({ "tasa_id": tasa_id }).to_string()
@@ -887,5 +923,41 @@ mod pruebas {
             )
             .is_err()
         );
+    }
+}
+
+
+#[cfg(test)]
+mod pruebas_eventos_categoria {
+    use super::*;
+
+    #[test]
+    fn renombrar_archivar_y_eliminar_hacen_ida_y_vuelta() {
+        let ren = dominio::CategoriaRenombrada {
+            id_categoria: "sub-1".to_string(),
+            nombre: "Supermercado".to_string(),
+        };
+        assert_eq!(
+            deserializar_categoria_renombrada(&serializar_categoria_renombrada(&ren)).unwrap(),
+            ("sub-1".to_string(), "Supermercado".to_string())
+        );
+        let arc = dominio::CategoriaArchivada { id_categoria: "sub-2".to_string() };
+        assert_eq!(
+            deserializar_categoria_archivada(&serializar_categoria_archivada(&arc)).unwrap(),
+            "sub-2"
+        );
+        let eli = dominio::CategoriaEliminada { id_categoria: "sub-3".to_string() };
+        assert_eq!(
+            deserializar_categoria_eliminada(&serializar_categoria_eliminada(&eli)).unwrap(),
+            "sub-3"
+        );
+    }
+
+    #[test]
+    fn un_evento_sin_id_o_sin_nombre_se_rechaza() {
+        assert!(deserializar_categoria_renombrada("{}").is_err());
+        assert!(deserializar_categoria_renombrada(r#"{"id_categoria":"x"}"#).is_err());
+        assert!(deserializar_categoria_archivada("{}").is_err());
+        assert!(deserializar_categoria_eliminada("no es json").is_err());
     }
 }

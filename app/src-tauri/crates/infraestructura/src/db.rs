@@ -1148,6 +1148,36 @@ pub fn marcar_tasa_eliminada(
     )
 }
 
+/// Cambia el nombre de una categoría proyectada. Devuelve cuántas filas cambió (0 si no existe).
+pub fn renombrar_categoria(
+    conn: &Connection,
+    id: &str,
+    nombre: &str,
+    momento: &str,
+) -> Result<usize> {
+    conn.execute(
+        "UPDATE categorias SET nombre = ?2, actualizado_en = ?3 WHERE id = ?1",
+        params![id, nombre, momento],
+    )
+}
+
+/// Archiva una categoría y sus subcategorías (`estado = 'inactiva'`). Devuelve las filas cambiadas.
+pub fn archivar_categoria(conn: &Connection, id: &str, momento: &str) -> Result<usize> {
+    conn.execute(
+        "UPDATE categorias SET estado = 'inactiva', actualizado_en = ?2
+          WHERE id = ?1 OR id_padre = ?1",
+        params![id, momento],
+    )
+}
+
+/// Elimina una categoría que no es de fábrica. Devuelve cuántas filas borró (0 si no aplica).
+pub fn eliminar_categoria(conn: &Connection, id: &str) -> Result<usize> {
+    conn.execute(
+        "DELETE FROM categorias WHERE id = ?1 AND es_fabrica = 0",
+        params![id],
+    )
+}
+
 /// Elimina todas las filas de la proyección `tasas` (solo al reconstruir).
 pub fn borrar_tasas(conn: &Connection) -> Result<()> {
     conn.execute("DELETE FROM tasas", [])?;
@@ -1528,6 +1558,46 @@ mod pruebas {
             )
             .unwrap();
         assert_eq!(total, 3);
+    }
+
+    #[test]
+    fn renombrar_archivar_y_eliminar_categorias_en_la_proyeccion() {
+        let conn = conexion_vacia();
+        sembrar_categorias_fabrica(&conn).expect("sembrar");
+        let fila = |id: &str, nombre: &str, padre: &str| CategoriaRow {
+            id: id.into(),
+            nombre: nombre.into(),
+            tipo: "egreso".into(),
+            es_fabrica: 0,
+            estado: "activa".into(),
+            id_padre: Some(padre.into()),
+            evento_origen: "gasto:alimentacion".into(),
+            actualizado_en: "2026-01-01T00:00:00Z".into(),
+        };
+        insertar_categoria(&conn, &fila("sub-1", "Mercado", "gasto:alimentacion")).unwrap();
+        insertar_categoria(&conn, &fila("sub-2", "Gasolina", "gasto:transporte")).unwrap();
+        let por_id = |id: &str| {
+            listar_categorias(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.id == id)
+                .unwrap()
+        };
+
+        // renombrar
+        assert_eq!(renombrar_categoria(&conn, "sub-1", "Supermercado", "t").unwrap(), 1);
+        assert_eq!(por_id("sub-1").nombre, "Supermercado");
+        assert_eq!(renombrar_categoria(&conn, "no-existe", "X", "t").unwrap(), 0);
+
+        // archivar: la categoría y sus subcategorías; las demás siguen activas
+        assert_eq!(archivar_categoria(&conn, "gasto:alimentacion", "t").unwrap(), 2);
+        assert_eq!(por_id("gasto:alimentacion").estado, "inactiva");
+        assert_eq!(por_id("sub-1").estado, "inactiva");
+        assert_eq!(por_id("sub-2").estado, "activa");
+
+        // eliminar: solo las que no son de fábrica
+        assert_eq!(eliminar_categoria(&conn, "sub-2").unwrap(), 1);
+        assert_eq!(eliminar_categoria(&conn, "gasto:transporte").unwrap(), 0);
     }
 
     #[test]

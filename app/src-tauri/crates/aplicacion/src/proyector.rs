@@ -31,6 +31,9 @@ pub const TIPO_GASTO_DE_GRUPO_APLICADO: &str = "GastoDeGrupoAplicado";
 pub const TIPO_TASA_REGISTRADA: &str = "TasaRegistrada";
 /// Identificador de tipo del evento que elimina una tasa registrada por error.
 pub const TIPO_TASA_ELIMINADA: &str = "TasaEliminada";
+pub const TIPO_CATEGORIA_RENOMBRADA: &str = "CategoriaRenombrada";
+pub const TIPO_CATEGORIA_ARCHIVADA: &str = "CategoriaArchivada";
+pub const TIPO_CATEGORIA_ELIMINADA: &str = "CategoriaEliminada";
 /// Identificador de tipo del evento que cambia la moneda base.
 pub const TIPO_MONEDA_BASE_CAMBIADA: &str = "MonedaBaseCambiada";
 /// Identificador de tipo del evento que crea una moneda propia.
@@ -358,6 +361,35 @@ pub fn tasa_eliminada(evento: &EventoRegistrado) -> Result<Option<String>, Error
         return Ok(None);
     }
     codec::deserializar_tasa_eliminada(&evento.datos).map(Some)
+}
+
+/// `(id, nombre nuevo)` de un evento `CategoriaRenombrada`; `None` para otros tipos.
+pub fn categoria_renombrada(
+    evento: &EventoRegistrado,
+) -> Result<Option<(String, String)>, ErrorAplicacion> {
+    if evento.tipo != TIPO_CATEGORIA_RENOMBRADA {
+        return Ok(None);
+    }
+    let (id, nombre) = codec::deserializar_categoria_renombrada(&evento.datos)?;
+    Ok(Some((id_categoria_canonico(&id), nombre)))
+}
+
+/// Id de la categoría que archiva un evento `CategoriaArchivada`; `None` para otros tipos.
+pub fn categoria_archivada(evento: &EventoRegistrado) -> Result<Option<String>, ErrorAplicacion> {
+    if evento.tipo != TIPO_CATEGORIA_ARCHIVADA {
+        return Ok(None);
+    }
+    let id = codec::deserializar_categoria_archivada(&evento.datos)?;
+    Ok(Some(id_categoria_canonico(&id)))
+}
+
+/// Id de la categoría que elimina un evento `CategoriaEliminada`; `None` para otros tipos.
+pub fn categoria_eliminada(evento: &EventoRegistrado) -> Result<Option<String>, ErrorAplicacion> {
+    if evento.tipo != TIPO_CATEGORIA_ELIMINADA {
+        return Ok(None);
+    }
+    let id = codec::deserializar_categoria_eliminada(&evento.datos)?;
+    Ok(Some(id_categoria_canonico(&id)))
 }
 
 /// Nueva moneda base que fija un evento `MonedaBaseCambiada`; debe estar en `catalogo`.

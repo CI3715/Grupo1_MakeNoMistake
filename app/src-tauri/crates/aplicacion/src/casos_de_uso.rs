@@ -1123,6 +1123,17 @@ impl CasosDeUso {
                     let id_tasa = codec::deserializar_tasa_eliminada(&e.datos)?;
                     tasas.retain(|t| t.id != id_tasa);
                 }
+                crate::proyector::TIPO_CATEGORIA_RENOMBRADA => {
+                    let (id, nombre) = codec::deserializar_categoria_renombrada(&e.datos)?;
+                    let id = id_categoria_canonico(&id);
+                    if let Some(c) = categorias.iter_mut().find(|c| c.id == id) {
+                        c.nombre = nombre;
+                    }
+                }
+                crate::proyector::TIPO_CATEGORIA_ELIMINADA => {
+                    let id = id_categoria_canonico(&codec::deserializar_categoria_eliminada(&e.datos)?);
+                    categorias.retain(|c| c.id != id || c.de_fabrica);
+                }
                 TIPO_MONEDA_BASE_CAMBIADA => {
                     let ev = codec::deserializar_moneda_base_cambiada(&e.datos)?;
                     moneda_base = ev;
