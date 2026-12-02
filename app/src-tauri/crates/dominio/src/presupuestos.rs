@@ -423,6 +423,324 @@ pub fn valorar_gastos_del_mes(
     })
 }
 
+/// Estado del avance de un presupuesto mensual frente a su umbral y su límite (RF-PRE-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstadoPresupuesto {
+    /// Gastado estrictamente por debajo del umbral (`gastado * 100 < limite * umbral`).
+    EnOrden,
+    /// Gastado mayor o igual al umbral y menor o igual al límite.
+    CercaDelLimite,
+    /// Gastado estrictamente mayor que el límite (`gastado > limite`).
+    Excedido,
+}
+
+impl EstadoPresupuesto {
+    /// Representación textual estable del estado del presupuesto.
+    pub fn a_texto(&self) -> &'static str {
+        match self {
+            EstadoPresupuesto::EnOrden => "en_orden",
+            EstadoPresupuesto::CercaDelLimite => "cerca_del_limite",
+            EstadoPresupuesto::Excedido => "excedido",
+        }
+    }
+}
+
+/// Clasifica el estado del presupuesto comparando con decimales exactos (INV-03, RF-PRE-03).
+///
+/// Devuelve el [`EstadoPresupuesto`] y, solo cuando está [`EstadoPresupuesto::Excedido`],
+/// el monto exacto excedido (`gastado_exacto - limite`).
+///
+/// La comparación contra el umbral evita divisiones imprecisas:
+/// `gastado_exacto >= limite * umbral / 100` equivale exactamente a
+/// `gastado_exacto * 100 >= limite * umbral`.
+pub fn clasificar_estado(
+    gastado_exacto: Decimal,
+    limite: Decimal,
+    umbral: u32,
+) -> (EstadoPresupuesto, Option<Decimal>) {
+    if gastado_exacto > limite {
+        return (EstadoPresupuesto::Excedido, Some(gastado_exacto - limite));
+    }
+
+    let gastado_por_cien = gastado_exacto * Decimal::from(100);
+    let limite_por_umbral = limite * Decimal::from(umbral);
+    if gastado_por_cien >= limite_por_umbral {
+        (EstadoPresupuesto::CercaDelLimite, None)
+    } else {
+        (EstadoPresupuesto::EnOrden, None)
+    }
+}
+
+/// Avance calculado de un presupuesto mensual cuando todas las tasas necesarias existen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvanceCalculado {
+    pub id_categoria: String,
+    pub categoria_ruta: String,
+    pub mes: String,
+    pub moneda_base: String,
+    pub limite: Decimal,
+    pub umbral: u32,
+    /// Suma exacta en moneda base (usada en comparaciones exactas, INV-03).
+    pub gastado_exacto: Decimal,
+    /// Monto gastado redondeado una sola vez a los decimales de la moneda base (para mostrar).
+    pub gastado_mostrado: Decimal,
+    /// Porcentaje entero redondeado solo para mostrar (INV-03).
+    pub porcentaje_mostrado: u32,
+    pub estado: EstadoPresupuesto,
+    /// Monto exacto excedido (`Some` solo cuando `estado == EstadoPresupuesto::Excedido`).
+    pub excedido_exacto: Option<Decimal>,
+    /// Monto excedido redondeado a los decimales de la moneda base (para mostrar).
+    pub excedido_mostrado: Option<Decimal>,
+    pub tasas_usadas: Vec<TasaUsada>,
+}
+
+/// Avance no calculable porque falta al menos una tasa de cambio para valorar un gasto (INV-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvanceSinTasa {
+    pub id_categoria: String,
+    pub categoria_ruta: String,
+    pub mes: String,
+    pub moneda_base: String,
+    pub limite: Decimal,
+    pub umbral: u32,
+    pub faltantes: Vec<TasaFaltante>,
+}
+
+/// Resultado de calcular el avance del presupuesto mensual de una categoría.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResultadoAvance {
+    /// La categoría no tiene límite vigente en el mes consultado.
+    SinLimite,
+    /// Todas las tasas existen y el avance se calculó con precisión exacta.
+    Calculado(AvanceCalculado),
+    /// Falta al menos una tasa: no se calcula total ni porcentaje (INV-02).
+    TasaFaltante(AvanceSinTasa),
+}
+
+/// Datos inmutables del libro requeridos por el motor de presupuestos.
+#[derive(Debug, Clone, Copy)]
+pub struct ContextoPresupuesto<'a> {
+    pub moneda_base: &'a str,
+    pub catalogo_monedas: &'a [Moneda],
+    pub categorias: &'a [NodoCategoria],
+    pub historial_limites: &'a [CambioLimitePresupuesto],
+    pub movimientos: &'a [Movimiento],
+    pub ajustes: &'a [Ajuste],
+    pub tasas: &'a [Tasa],
+}
+
+fn decimales_de_moneda(codigo: &str, catalogo_monedas: &[Moneda]) -> u32 {
+    catalogo_monedas
+        .iter()
+        .find(|m| m.codigo.eq_ignore_ascii_case(codigo))
+        .map(|m| m.decimales)
+        .unwrap_or(2)
+}
+
+/// Calcula el avance del presupuesto mensual de `id_categoria` en `mes` (`AAAA-MM`).
+pub fn calcular_avance_mes(
+    id_categoria: &str,
+    mes: &str,
+    ctx: &ContextoPresupuesto<'_>,
+) -> ResultadoAvance {
+    let Some(limite) = resolver_limite_vigente(ctx.historial_limites, id_categoria, mes) else {
+        return ResultadoAvance::SinLimite;
+    };
+
+    let categoria_ruta = ruta_categoria(id_categoria, ctx.categorias);
+    let moneda_base = ctx.moneda_base.trim().to_uppercase();
+    let decimales_base = decimales_de_moneda(&moneda_base, ctx.catalogo_monedas);
+    let limite_formateado = redondear_para_mostrar(limite.monto, decimales_base);
+
+    let gastos = recolectar_gastos_del_mes(
+        id_categoria,
+        mes,
+        ctx.categorias,
+        ctx.movimientos,
+        ctx.ajustes,
+    );
+
+    match valorar_gastos_del_mes(&gastos, &moneda_base, ctx.tasas, ctx.catalogo_monedas) {
+        Err(faltantes) => ResultadoAvance::TasaFaltante(AvanceSinTasa {
+            id_categoria: id_categoria.to_string(),
+            categoria_ruta,
+            mes: mes.to_string(),
+            moneda_base,
+            limite: limite_formateado,
+            umbral: limite.umbral,
+            faltantes,
+        }),
+        Ok(val) => {
+            let (estado, excedido_exacto) =
+                clasificar_estado(val.total_exacto, limite.monto, limite.umbral);
+            let excedido_mostrado =
+                excedido_exacto.map(|exc| redondear_para_mostrar(exc, decimales_base));
+            let porcentaje_mostrado = calcular_porcentaje_mostrado(val.total_exacto, limite.monto);
+
+            ResultadoAvance::Calculado(AvanceCalculado {
+                id_categoria: id_categoria.to_string(),
+                categoria_ruta,
+                mes: mes.to_string(),
+                moneda_base,
+                limite: limite_formateado,
+                umbral: limite.umbral,
+                gastado_exacto: val.total_exacto,
+                gastado_mostrado: val.total_mostrado,
+                porcentaje_mostrado,
+                estado,
+                excedido_exacto,
+                excedido_mostrado,
+                tasas_usadas: val.tasas_usadas,
+            })
+        }
+    }
+}
+
+/// Calcula el avance de todas las categorías que tienen límite vigente en `mes` (`AAAA-MM`),
+/// preservando el orden determinista de aparición en el historial.
+pub fn calcular_avances_del_mes(mes: &str, ctx: &ContextoPresupuesto<'_>) -> Vec<ResultadoAvance> {
+    let mut ids: Vec<&str> = Vec::new();
+    for cambio in ctx.historial_limites {
+        let id = cambio.id_categoria();
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+
+    ids.into_iter()
+        .filter_map(|id| match calcular_avance_mes(id, mes, ctx) {
+            ResultadoAvance::SinLimite => None,
+            avance => Some(avance),
+        })
+        .collect()
+}
+
+/// Tipo de cruce de presupuesto que dispara un aviso in-app no bloqueante (RF-PRE-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoAvisoPresupuesto {
+    /// El gasto llevó el acumulado a alcanzar o superar el umbral sin pasar el límite.
+    Umbral,
+    /// El gasto llevó el acumulado a superar el límite mensual.
+    Limite,
+}
+
+impl TipoAvisoPresupuesto {
+    /// Representación textual esperada por los comandos y la interfaz (`"umbral"` o `"limite"`).
+    pub fn a_texto(&self) -> &'static str {
+        match self {
+            TipoAvisoPresupuesto::Umbral => "umbral",
+            TipoAvisoPresupuesto::Limite => "limite",
+        }
+    }
+}
+
+/// Evento de aviso emitido una sola vez por cruce al registrar un gasto (RF-PRE-03).
+/// Nunca bloquea el registro del gasto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvisoPresupuesto {
+    pub tipo: TipoAvisoPresupuesto,
+    pub id_categoria: String,
+    pub categoria_ruta: String,
+    pub mes: String,
+    pub moneda_base: String,
+    pub gastado_exacto: Decimal,
+    pub gastado_mostrado: Decimal,
+    pub limite: Decimal,
+    pub umbral: u32,
+    pub porcentaje_mostrado: u32,
+    /// Monto exacto excedido (`Some` solo en [`TipoAvisoPresupuesto::Limite`]).
+    pub excedido_exacto: Option<Decimal>,
+    /// Monto excedido redondeado para mostrar (`Some` solo en [`TipoAvisoPresupuesto::Limite`]).
+    pub excedido_mostrado: Option<Decimal>,
+}
+
+/// Detecta los cruces de umbral o límite provocados al registrar `nuevo_gasto` (RF-PRE-03).
+///
+/// Reglas garantizadas:
+/// - **No bloqueante**: devuelve siempre un `Vec<AvisoPresupuesto>` y nunca falla ni impide el
+///   registro (tampoco si falta una tasa o si la categoría no tiene límite).
+/// - **Una vez por cruce**: solo emite aviso cuando el estado cambia de `EnOrden` a
+///   `CercaDelLimite` (`TipoAvisoPresupuesto::Umbral`) o cuando pasa a `Excedido` desde un estado
+///   no excedido (`TipoAvisoPresupuesto::Limite` con el monto excedido). Si ya estaba en
+///   `CercaDelLimite` o `Excedido`, no repite el aviso.
+/// - **Jerarquía de dos niveles**: si `nuevo_gasto` está en una subcategoría, evalúa tanto el
+///   presupuesto propio de la subcategoría como el de su categoría padre.
+/// - **Ingresos y ajustes excluidos**: un ingreso nunca dispara avisos de presupuesto.
+pub fn detectar_cruces_al_registrar(
+    nuevo_gasto: &Movimiento,
+    ctx_previo: &ContextoPresupuesto<'_>,
+) -> Vec<AvisoPresupuesto> {
+    if nuevo_gasto.tipo != TipoMovimiento::Gasto
+        || matches!(nuevo_gasto.estado, EstadoMovimiento::Ajuste { .. })
+    {
+        return Vec::new();
+    }
+
+    let Some(mes) = mes_de_fecha(&nuevo_gasto.fecha) else {
+        return Vec::new();
+    };
+
+    // Categorías potencialmente afectadas: la del gasto y, si es subcategoría, su padre.
+    let mut categorias_afectadas: Vec<String> = vec![nuevo_gasto.id_categoria.clone()];
+    if let Some(cat) = ctx_previo
+        .categorias
+        .iter()
+        .find(|c| c.id == nuevo_gasto.id_categoria)
+        && let Some(ref id_padre) = cat.id_padre
+        && !categorias_afectadas.iter().any(|id| id == id_padre)
+    {
+        categorias_afectadas.push(id_padre.clone());
+    }
+
+    // Construimos el estado posterior sin duplicar si el movimiento ya estuviera en la lista.
+    let mut movimientos_despues: Vec<Movimiento> = ctx_previo.movimientos.to_vec();
+    if !movimientos_despues.iter().any(|m| m.id == nuevo_gasto.id) {
+        movimientos_despues.push(nuevo_gasto.clone());
+    }
+    let ctx_despues = ContextoPresupuesto {
+        movimientos: &movimientos_despues,
+        ..*ctx_previo
+    };
+
+    let mut avisos = Vec::new();
+    for id_cat in &categorias_afectadas {
+        let antes = calcular_avance_mes(id_cat, mes, ctx_previo);
+        let despues = calcular_avance_mes(id_cat, mes, &ctx_despues);
+
+        if let (ResultadoAvance::Calculado(a), ResultadoAvance::Calculado(d)) = (antes, despues) {
+            let tipo_aviso = match (a.estado, d.estado) {
+                (EstadoPresupuesto::EnOrden, EstadoPresupuesto::CercaDelLimite) => {
+                    Some(TipoAvisoPresupuesto::Umbral)
+                }
+                (
+                    EstadoPresupuesto::EnOrden | EstadoPresupuesto::CercaDelLimite,
+                    EstadoPresupuesto::Excedido,
+                ) => Some(TipoAvisoPresupuesto::Limite),
+                _ => None,
+            };
+
+            if let Some(tipo) = tipo_aviso {
+                avisos.push(AvisoPresupuesto {
+                    tipo,
+                    id_categoria: d.id_categoria,
+                    categoria_ruta: d.categoria_ruta,
+                    mes: d.mes,
+                    moneda_base: d.moneda_base,
+                    gastado_exacto: d.gastado_exacto,
+                    gastado_mostrado: d.gastado_mostrado,
+                    limite: d.limite,
+                    umbral: d.umbral,
+                    porcentaje_mostrado: d.porcentaje_mostrado,
+                    excedido_exacto: d.excedido_exacto,
+                    excedido_mostrado: d.excedido_mostrado,
+                });
+            }
+        }
+    }
+
+    avisos
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -720,5 +1038,135 @@ mod tests {
             calcular_porcentaje_mostrado(dec!(60610.00), dec!(60000.00)),
             101
         );
+    }
+
+    #[test]
+    fn clasificar_estado_compara_con_decimales_exactos_sin_redondeo_prematuro() {
+        // Límite 1000, umbral 80% -> umbral exacto = 800.00
+        // 799.99 redondea a 80% para mostrar, pero sigue EnOrden porque 799.99 < 800.00
+        assert_eq!(
+            calcular_porcentaje_mostrado(dec!(799.99), dec!(1000.00)),
+            80
+        );
+        assert_eq!(
+            clasificar_estado(dec!(799.99), dec!(1000.00), 80),
+            (EstadoPresupuesto::EnOrden, None)
+        );
+
+        // Cruce exacto del umbral: 800.00 -> CercaDelLimite
+        assert_eq!(
+            clasificar_estado(dec!(800.00), dec!(1000.00), 80),
+            (EstadoPresupuesto::CercaDelLimite, None)
+        );
+
+        // Exacto en el límite: 1000.00 -> sigue CercaDelLimite (sin pasar el límite)
+        assert_eq!(
+            clasificar_estado(dec!(1000.00), dec!(1000.00), 80),
+            (EstadoPresupuesto::CercaDelLimite, None)
+        );
+
+        // Un céntimo sobre el límite -> Excedido por 0.01
+        assert_eq!(
+            clasificar_estado(dec!(1000.01), dec!(1000.00), 80),
+            (EstadoPresupuesto::Excedido, Some(dec!(0.01)))
+        );
+    }
+
+    #[test]
+    fn detectar_cruces_emite_una_vez_por_cruce_y_evalua_subcategoria_y_padre() {
+        let categorias = vec![
+            NodoCategoria::raiz("gasto:alimentacion", "Alimentación"),
+            NodoCategoria::subcategoria("sub:delivery", "Delivery", "gasto:alimentacion"),
+        ];
+        let historial = vec![
+            CambioLimitePresupuesto::Definido(LimitePresupuesto {
+                id_categoria: "gasto:alimentacion".into(),
+                monto: dec!(60000.00),
+                umbral: 80,
+                desde: "2026-11".into(),
+            }),
+            CambioLimitePresupuesto::Definido(LimitePresupuesto {
+                id_categoria: "sub:delivery".into(),
+                monto: dec!(10000.00),
+                umbral: 80,
+                desde: "2026-11".into(),
+            }),
+        ];
+
+        let mut movimientos = vec![gasto(
+            "m-1",
+            "gasto:alimentacion",
+            dec!(46000.00),
+            "2026-11-05",
+        )];
+
+        let monedas = Moneda::catalogo();
+        let detectar = |nuevo: &Movimiento, movs: &[Movimiento]| {
+            let ctx = ContextoPresupuesto {
+                moneda_base: "VES",
+                catalogo_monedas: &monedas,
+                categorias: &categorias,
+                historial_limites: &historial,
+                movimientos: movs,
+                ajustes: &[],
+                tasas: &[],
+            };
+            detectar_cruces_al_registrar(nuevo, &ctx)
+        };
+
+        // Gasto de 8.500 en Delivery: cruza umbral de Delivery (85%) Y umbral de Alimentación (91%)
+        let g2 = gasto("m-2", "sub:delivery", dec!(8500.00), "2026-11-10");
+        let avisos_1 = detectar(&g2, &movimientos);
+        assert_eq!(avisos_1.len(), 2);
+        assert_eq!(avisos_1[0].id_categoria, "sub:delivery");
+        assert_eq!(avisos_1[0].categoria_ruta, "Alimentación › Delivery");
+        assert_eq!(avisos_1[0].tipo, TipoAvisoPresupuesto::Umbral);
+        assert_eq!(avisos_1[1].id_categoria, "gasto:alimentacion");
+        assert_eq!(avisos_1[1].tipo, TipoAvisoPresupuesto::Umbral);
+        movimientos.push(g2);
+
+        // Otro gasto pequeño de 500 en Delivery: ambos siguen CercaDelLimite -> NO repite avisos
+        let g3 = gasto("m-3", "sub:delivery", dec!(500.00), "2026-11-12");
+        assert!(detectar(&g3, &movimientos).is_empty());
+        movimientos.push(g3);
+
+        // Gasto de 6.000 en Delivery: ambos superan su límite -> 2 avisos de tipo Limite
+        let g4 = gasto("m-4", "sub:delivery", dec!(6000.00), "2026-11-15");
+        let avisos_3 = detectar(&g4, &movimientos);
+        assert_eq!(avisos_3.len(), 2);
+        assert_eq!(avisos_3[0].tipo, TipoAvisoPresupuesto::Limite);
+        assert_eq!(avisos_3[0].excedido_mostrado, Some(dec!(5000.00)));
+        assert_eq!(avisos_3[1].tipo, TipoAvisoPresupuesto::Limite);
+        assert_eq!(avisos_3[1].excedido_mostrado, Some(dec!(1000.00)));
+        movimientos.push(g4);
+
+        // Gasto adicional ya excedido -> NO vuelve a avisar
+        let g5 = gasto("m-5", "sub:delivery", dec!(1000.00), "2026-11-20");
+        assert!(detectar(&g5, &movimientos).is_empty());
+    }
+
+    #[test]
+    fn detectar_cruces_salto_directo_de_en_orden_a_excedido_emite_solo_limite() {
+        let categorias = vec![NodoCategoria::raiz("gasto:alimentacion", "Alimentación")];
+        let historial = vec![CambioLimitePresupuesto::Definido(LimitePresupuesto {
+            id_categoria: "gasto:alimentacion".into(),
+            monto: dec!(10000.00),
+            umbral: 80,
+            desde: "2026-11".into(),
+        })];
+        let ctx = ContextoPresupuesto {
+            moneda_base: "VES",
+            catalogo_monedas: &Moneda::catalogo(),
+            categorias: &categorias,
+            historial_limites: &historial,
+            movimientos: &[],
+            ajustes: &[],
+            tasas: &[],
+        };
+        let gasto_grande = gasto("m-1", "gasto:alimentacion", dec!(12500.00), "2026-11-02");
+        let avisos = detectar_cruces_al_registrar(&gasto_grande, &ctx);
+        assert_eq!(avisos.len(), 1);
+        assert_eq!(avisos[0].tipo, TipoAvisoPresupuesto::Limite);
+        assert_eq!(avisos[0].excedido_mostrado, Some(dec!(2500.00)));
     }
 }
