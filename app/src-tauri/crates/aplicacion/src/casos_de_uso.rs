@@ -163,6 +163,8 @@ struct EstadoLibro {
     monedas: Vec<Moneda>,
     cuentas: Vec<CuentaEnLibro>,
     categorias: Vec<Categoria>,
+    /// Ids de las categorías archivadas con su propio evento (las subcategorías heredan el archivo).
+    archivadas: HashSet<String>,
     movimientos: Vec<MovimientoProyectado>,
     ajustes: Vec<AjusteProyectado>,
     tasas: Vec<dominio::Tasa>,
@@ -525,6 +527,62 @@ impl CasosDeUso {
                 Err(ErrorAplicacion::Validacion(errs))
             }
         }
+    }
+
+    /// Renombra una categoría o subcategoría registrando el evento `CategoriaRenombrada`.
+    pub fn renombrar_categoria(&mut self, id: &str, nombre: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id.trim());
+        let ev = dominio::renombrar_categoria(&id, nombre, &estado.categorias)
+            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_CATEGORIA_RENOMBRADA,
+            codec::serializar_categoria_renombrada(&ev),
+        )
+    }
+
+    /// Archiva una categoría (y, por derivación, sus subcategorías) con el evento
+    /// `CategoriaArchivada`. Si ya estaba archivada no registra nada.
+    pub fn archivar_categoria(&mut self, id: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id.trim());
+        let ev = dominio::archivar_categoria(&id, &estado.categorias)
+            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        if estado.archivadas.contains(&id) {
+            return Ok(());
+        }
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_CATEGORIA_ARCHIVADA,
+            codec::serializar_categoria_archivada(&ev),
+        )
+    }
+
+    /// Elimina una categoría que nunca tuvo movimientos ni presupuesto con el evento
+    /// `CategoriaEliminada`; si los tuvo, se rechaza y el mensaje ofrece archivarla.
+    pub fn eliminar_categoria(&mut self, id: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id.trim());
+        let tuvo_movimientos = estado.movimientos.iter().any(|m| m.movimiento.id_categoria == id);
+        // TODO(presupuestos): cuando existan los eventos de límite, comprobarlos aquí.
+        let tuvo_presupuesto = false;
+        let ev = dominio::eliminar_categoria(&id, &estado.categorias, tuvo_movimientos, tuvo_presupuesto)
+            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_CATEGORIA_ELIMINADA,
+            codec::serializar_categoria_eliminada(&ev),
+        )
+    }
+
+    fn guardar_evento_de_categoria(&mut self, tipo: &str, datos: String) -> Result<(), ErrorAplicacion> {
+        let evento = EventoRegistrado {
+            id: self.ids.nuevo_id(),
+            tipo: tipo.to_string(),
+            momento_registro: self.reloj.ahora_utc(),
+            dispositivo_origen: self.dispositivo.id_dispositivo(),
+            datos,
+        };
+        self.repositorio.guardar(&evento)?;
+        Ok(())
     }
 
     /// Registra un nuevo movimiento (ingreso o gasto) en una cuenta existente,
@@ -993,6 +1051,7 @@ impl CasosDeUso {
         let mut tasas = Vec::new();
         let mut moneda_base = "USD".to_string();
         let mut categorias = categorias_de_fabrica();
+        let mut archivadas: HashSet<String> = HashSet::new();
         let mut movimientos: Vec<MovimientoProyectado> = Vec::new();
         let mut ajustes: Vec<AjusteProyectado> = Vec::new();
         let mut ids_de_grupo: HashSet<String> = HashSet::new();
@@ -1123,6 +1182,10 @@ impl CasosDeUso {
                     let id_tasa = codec::deserializar_tasa_eliminada(&e.datos)?;
                     tasas.retain(|t| t.id != id_tasa);
                 }
+                crate::proyector::TIPO_CATEGORIA_ARCHIVADA => {
+                    let id = id_categoria_canonico(&codec::deserializar_categoria_archivada(&e.datos)?);
+                    archivadas.insert(id);
+                }
                 crate::proyector::TIPO_CATEGORIA_RENOMBRADA => {
                     let (id, nombre) = codec::deserializar_categoria_renombrada(&e.datos)?;
                     let id = id_categoria_canonico(&id);
@@ -1143,6 +1206,7 @@ impl CasosDeUso {
         }
 
         Ok(EstadoLibro {
+            archivadas,
             ids_de_grupo,
             monedas,
             cuentas,
