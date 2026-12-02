@@ -44,11 +44,51 @@ fn previsualizar(
         .map_err(ErroresDto::from)
 }
 
+fn marcar_hermanas_repetidas(lista: Vec<CategoriaDto>) -> Vec<CategoriaDto> {
+    let claves: Vec<(String, Option<String>, String)> = lista
+        .iter()
+        .map(|c| {
+            (
+                c.tipo.clone(),
+                c.id_padre.clone(),
+                dominio::normalizar_nombre(&c.nombre),
+            )
+        })
+        .collect();
+    lista
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut c)| {
+            c.nombre_repetido = claves
+                .iter()
+                .enumerate()
+                .any(|(j, k)| i != j && *k == claves[i]);
+            c
+        })
+        .collect()
+}
+
 fn categorias(casos: &Mutex<CasosDeUso>) -> Result<Vec<CategoriaDto>, ErroresDto> {
     bloquear(casos)
         .listar_categorias()
-        .map(|lista| lista.into_iter().map(CategoriaDto::from).collect())
+        .map(|lista| marcar_hermanas_repetidas(lista.into_iter().map(CategoriaDto::from).collect()))
         .map_err(ErroresDto::from)
+}
+
+fn buscar_categoria_dto(
+    casos: &Mutex<CasosDeUso>,
+    id: &str,
+) -> Result<CategoriaDto, ErroresDto> {
+    let lista = categorias(casos)?;
+    lista
+        .into_iter()
+        .find(|c| c.id == id)
+        .ok_or_else(|| ErroresDto {
+            errores: vec![crate::dto::ErrorCampo {
+                campo: Some("categoria".to_string()),
+                mensaje: "La categoría no existe".to_string(),
+            }],
+        })
 }
 
 fn crear_cat(
@@ -57,12 +97,7 @@ fn crear_cat(
 ) -> Result<CategoriaDto, ErroresDto> {
     bloquear(casos)
         .crear_categoria(datos.into())
-        .map(|c| CategoriaDto {
-            id: c.id,
-            nombre: c.nombre,
-            tipo: c.tipo,
-            de_fabrica: c.de_fabrica,
-        })
+        .map(CategoriaDto::from)
         .map_err(ErroresDto::from)
 }
 
@@ -110,6 +145,14 @@ pub fn listar_categorias(
     categorias(&estado)
 }
 
+/// Lista el árbol completo de categorías y subcategorías (incluidas las archivadas).
+#[tauri::command]
+pub fn listar_arbol_categorias(
+    estado: State<'_, EstadoCasosDeUso>,
+) -> Result<Vec<CategoriaDto>, ErroresDto> {
+    categorias(&estado)
+}
+
 /// Crea una categoría propia.
 #[tauri::command]
 pub fn crear_categoria(
@@ -117,6 +160,81 @@ pub fn crear_categoria(
     datos: NuevaCategoriaDto,
 ) -> Result<CategoriaDto, ErroresDto> {
     crear_cat(&estado, datos)
+}
+
+/// Renombra una categoría o subcategoría y devuelve el nodo actualizado.
+#[tauri::command]
+pub fn renombrar_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: crate::dto::RenombrarCategoriaDto,
+) -> Result<CategoriaDto, ErroresDto> {
+    let id = datos.categoria_id.trim().to_string();
+    bloquear(&estado)
+        .renombrar_categoria(&id, &datos.nombre)
+        .map_err(ErroresDto::from)?;
+    buscar_categoria_dto(&estado, &id)
+}
+
+/// Archiva una categoría (y sus subcategorías) y devuelve el nodo actualizado.
+#[tauri::command]
+pub fn archivar_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: crate::dto::IdCategoriaDto,
+) -> Result<CategoriaDto, ErroresDto> {
+    let id = datos.categoria_id.trim().to_string();
+    bloquear(&estado)
+        .archivar_categoria(&id)
+        .map_err(ErroresDto::from)?;
+    buscar_categoria_dto(&estado, &id)
+}
+
+/// Elimina una categoría que nunca tuvo movimientos ni presupuesto; si los tuvo, se rechaza
+/// y el mensaje ofrece archivarla.
+#[tauri::command]
+pub fn eliminar_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: crate::dto::IdCategoriaDto,
+) -> Result<(), ErroresDto> {
+    bloquear(&estado)
+        .eliminar_categoria(&datos.categoria_id)
+        .map_err(ErroresDto::from)
+}
+
+/// Define o actualiza el límite mensual de gasto de una categoría o subcategoría.
+/// Se invoca con `invoke('definir_limite', { datos })`.
+#[tauri::command]
+pub fn definir_limite(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: crate::dto::NuevoLimiteDto,
+) -> Result<crate::dto::LimiteDto, ErroresDto> {
+    bloquear(&estado)
+        .definir_limite(datos.into())
+        .map(crate::dto::LimiteDto::from)
+        .map_err(ErroresDto::from)
+}
+
+/// Quita el límite mensual de gasto de una categoría desde el mes en curso.
+/// Se invoca con `invoke('quitar_limite', { id_categoria })`.
+#[tauri::command(rename_all = "snake_case")]
+pub fn quitar_limite(
+    estado: State<'_, EstadoCasosDeUso>,
+    id_categoria: String,
+) -> Result<(), ErroresDto> {
+    bloquear(&estado)
+        .quitar_limite(&id_categoria)
+        .map_err(ErroresDto::from)
+}
+
+/// Lista los límites de gasto mensuales vigentes en el mes en curso.
+/// Se invoca con `invoke('listar_limites')`.
+#[tauri::command]
+pub fn listar_limites(
+    estado: State<'_, EstadoCasosDeUso>,
+) -> Result<Vec<crate::dto::LimiteDto>, ErroresDto> {
+    bloquear(&estado)
+        .listar_limites()
+        .map(|lista| lista.into_iter().map(crate::dto::LimiteDto::from).collect())
+        .map_err(ErroresDto::from)
 }
 
 /// Detalle de una cuenta: saldo, composición y movimientos. Se invoca con
@@ -214,6 +332,7 @@ mod tests {
     fn una_categoria_propia_aparece_en_la_lista_y_no_se_repite() {
         let c = casos();
         let nueva = |nombre: &str| NuevaCategoriaDto {
+            id_padre: None,
             nombre: nombre.into(),
             tipo: "gasto".into(),
         };
@@ -379,5 +498,89 @@ mod tests {
             ));
             assert_eq!(campos(&e), vec![Some("monto")], "monto {monto}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_comandos_limites {
+    use super::*;
+    use crate::dto::{LimiteDto, NuevoLimiteDto};
+
+    fn casos_limites() -> Mutex<CasosDeUso> {
+        Mutex::new(crate::crear_casos_de_uso())
+    }
+
+    #[test]
+    fn comandos_definir_listar_y_quitar_limite_funcionan() {
+        let c = casos_limites();
+        let inicial: Vec<LimiteDto> = bloquear(&c)
+            .listar_limites()
+            .unwrap()
+            .into_iter()
+            .map(LimiteDto::from)
+            .collect();
+        assert!(inicial.is_empty());
+
+        let creado: LimiteDto = bloquear(&c)
+            .definir_limite(
+                NuevoLimiteDto {
+                    id_categoria: "gasto:alimentacion".into(),
+                    monto: "500.00".into(),
+                    umbral: None,
+                }
+                .into(),
+            )
+            .map(LimiteDto::from)
+            .unwrap();
+        assert_eq!(creado.umbral, 80);
+        assert_eq!(creado.monto, "500.00");
+
+        let err = bloquear(&c)
+            .definir_limite(
+                NuevoLimiteDto {
+                    id_categoria: "ingreso:salario".into(),
+                    monto: "500.00".into(),
+                    umbral: Some(80),
+                }
+                .into(),
+            )
+            .map_err(ErroresDto::from)
+            .unwrap_err();
+        assert_eq!(err.errores[0].campo.as_deref(), Some("categoria"));
+
+        bloquear(&c).quitar_limite("gasto:alimentacion").unwrap();
+        assert!(bloquear(&c).listar_limites().unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pruebas_hermanas_duplicadas_dto {
+    use super::*;
+    use aplicacion::EventoRegistrado;
+
+    #[test]
+    fn dto_marca_nombre_repetido_cuando_dos_hermanas_comparten_nombre_tras_sync() {
+        let c = Mutex::new(crate::crear_casos_de_uso());
+        let eventos = vec![
+            EventoRegistrado {
+                id: "ev-cat-1".into(),
+                tipo: "CategoriaCreada".into(),
+                momento_registro: "2026-11-24T10:00:00Z".into(),
+                dispositivo_origen: "laptop".into(),
+                datos: r#"{"id":"sub-a","id_categoria":"sub-a","nombre":"Café","tipo":"egreso","es_fabrica":false,"id_padre":"gasto:alimentacion"}"#.into(),
+            },
+            EventoRegistrado {
+                id: "ev-cat-2".into(),
+                tipo: "CategoriaCreada".into(),
+                momento_registro: "2026-11-24T10:01:00Z".into(),
+                dispositivo_origen: "telefono".into(),
+                datos: r#"{"id":"sub-b","id_categoria":"sub-b","nombre":"cafe","tipo":"egreso","es_fabrica":false,"id_padre":"gasto:alimentacion"}"#.into(),
+            },
+        ];
+        bloquear(&c).fusionar_eventos(&eventos).unwrap();
+
+        let lista = categorias(&c).unwrap_or_else(|_| panic!("categorias debía salir bien"));
+        let repetidas: Vec<_> = lista.iter().filter(|x| x.nombre_repetido).collect();
+        assert_eq!(repetidas.len(), 2);
     }
 }

@@ -35,6 +35,9 @@ pub enum Campo {
     Simbolo,
     Decimales,
     Monedas,
+    Padre,
+    Umbral,
+    Mes,
 }
 
 impl Campo {
@@ -42,6 +45,9 @@ impl Campo {
     pub fn a_texto(&self) -> &'static str {
         match self {
             Campo::Nombre => "nombre",
+            Campo::Padre => "padre",
+            Campo::Umbral => "umbral",
+            Campo::Mes => "mes",
             Campo::Moneda => "moneda",
             Campo::SaldoInicial => "saldo_inicial",
             Campo::Cuenta => "cuenta",
@@ -583,6 +589,8 @@ pub struct Categoria {
     pub nombre: String,
     pub tipo: TipoMovimiento,
     pub de_fabrica: bool,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 // ──────────────────────────── Movimiento ─────────────────────────
@@ -733,6 +741,8 @@ pub struct CategoriaCreada {
     pub id_categoria: String,
     pub nombre: String,
     pub tipo: TipoMovimiento,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 // ──────────────────── Funciones de Dominio ────────────────────────
@@ -1135,11 +1145,34 @@ pub fn corregir_movimiento(
     Ok((ajuste, evento))
 }
 
-/// Crea una nueva categoría validando nombre no vacío y unicidad sin distinguir mayúsculas dentro del mismo tipo.
+/// Normaliza un nombre para compararlo: espacios simples, minúsculas y sin acentos.
+/// La «ñ» se conserva como letra propia («año» y «ano» son nombres distintos).
+pub fn normalizar_nombre(texto: &str) -> String {
+    texto
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            otro => otro,
+        })
+        .collect()
+}
+
+/// Crea una categoría (`id_padre = None`) o una subcategoría (`Some(id)`).
+/// El nombre no puede estar vacío ni repetirse entre hermanas (mismo padre y tipo, sin
+/// distinguir mayúsculas ni acentos). Máximo dos niveles y el mismo tipo que el padre.
 pub fn crear_categoria(
     id_categoria: String,
     nombre: &str,
     tipo: TipoMovimiento,
+    id_padre: Option<&str>,
     categorias_existentes: &[Categoria],
 ) -> Result<(Categoria, CategoriaCreada), Vec<ErrorDominio>> {
     let mut errores: Vec<ErrorDominio> = Vec::new();
@@ -1151,10 +1184,12 @@ pub fn crear_categoria(
             "El nombre de la categoría no puede estar vacío",
         ));
     } else {
-        let nombre_lower = nombre_limpio.to_lowercase();
-        let repetido = categorias_existentes
-            .iter()
-            .any(|c| c.tipo == tipo && c.nombre.trim().to_lowercase() == nombre_lower);
+        let normalizado = normalizar_nombre(&nombre_limpio);
+        let repetido = categorias_existentes.iter().any(|c| {
+            c.tipo == tipo
+                && c.id_padre.as_deref() == id_padre
+                && normalizar_nombre(&c.nombre) == normalizado
+        });
         if repetido {
             errores.push(ErrorDominio::nuevo(
                 Campo::Nombre,
@@ -1163,24 +1198,333 @@ pub fn crear_categoria(
         }
     }
 
+    if let Some(id) = id_padre {
+        match categorias_existentes.iter().find(|c| c.id == id) {
+            None => errores.push(ErrorDominio::nuevo(
+                Campo::Padre,
+                "La categoría padre no existe",
+            )),
+            Some(padre) if padre.id_padre.is_some() => errores.push(ErrorDominio::nuevo(
+                Campo::Padre,
+                "Una subcategoría no puede tener subcategorías (máximo dos niveles)",
+            )),
+            Some(padre) if padre.tipo != tipo => errores.push(ErrorDominio::nuevo(
+                Campo::Tipo,
+                "La subcategoría debe ser del mismo tipo que su categoría",
+            )),
+            Some(_) => {}
+        }
+    }
+
     if !errores.is_empty() {
         return Err(errores);
     }
 
+    let id_padre = id_padre.map(String::from);
     let categoria = Categoria {
         id: id_categoria.clone(),
         nombre: nombre_limpio.clone(),
         tipo,
         de_fabrica: false,
+        id_padre: id_padre.clone(),
     };
-
     let evento = CategoriaCreada {
         id_categoria,
         nombre: nombre_limpio,
         tipo,
+        id_padre,
     };
 
     Ok((categoria, evento))
+}
+
+/// Evento: una categoría cambió de nombre. Los movimientos guardan el id, no el nombre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaRenombrada {
+    pub id_categoria: String,
+    pub nombre: String,
+}
+
+/// Evento: una categoría deja de ofrecerse para movimientos nuevos (sus subcategorías,
+/// por derivación). Sus movimientos y su historial se conservan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaArchivada {
+    pub id_categoria: String,
+}
+
+/// Evento: se eliminó una categoría que nunca tuvo movimientos ni presupuesto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaEliminada {
+    pub id_categoria: String,
+}
+
+fn categoria_inexistente() -> Vec<ErrorDominio> {
+    vec![ErrorDominio::nuevo(
+        Campo::Categoria,
+        "La categoría no existe",
+    )]
+}
+
+/// Renombra una categoría o subcategoría. El nombre no puede estar vacío ni repetirse
+/// entre hermanas (mismo padre y tipo, sin distinguir mayúsculas ni acentos).
+pub fn renombrar_categoria(
+    id_categoria: &str,
+    nombre_nuevo: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<CategoriaRenombrada, Vec<ErrorDominio>> {
+    let Some(categoria) = categorias_existentes.iter().find(|c| c.id == id_categoria) else {
+        return Err(categoria_inexistente());
+    };
+
+    let nombre_limpio = nombre_nuevo.trim().to_string();
+    if nombre_limpio.is_empty() {
+        return Err(vec![ErrorDominio::nuevo(
+            Campo::Nombre,
+            "El nombre de la categoría no puede estar vacío",
+        )]);
+    }
+    let normalizado = normalizar_nombre(&nombre_limpio);
+    let repetido = categorias_existentes.iter().any(|c| {
+        c.id != categoria.id
+            && c.tipo == categoria.tipo
+            && c.id_padre == categoria.id_padre
+            && normalizar_nombre(&c.nombre) == normalizado
+    });
+    if repetido {
+        return Err(vec![ErrorDominio::nuevo(
+            Campo::Nombre,
+            "Ya existe una categoría con ese nombre en el mismo nivel",
+        )]);
+    }
+
+    Ok(CategoriaRenombrada {
+        id_categoria: categoria.id.clone(),
+        nombre: nombre_limpio,
+    })
+}
+
+/// Archiva una categoría: deja de ofrecerse para movimientos nuevos y en las sugerencias.
+pub fn archivar_categoria(
+    id_categoria: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<CategoriaArchivada, Vec<ErrorDominio>> {
+    match categorias_existentes.iter().find(|c| c.id == id_categoria) {
+        Some(c) => Ok(CategoriaArchivada {
+            id_categoria: c.id.clone(),
+        }),
+        None => Err(categoria_inexistente()),
+    }
+}
+
+/// Elimina una categoría solo si nunca tuvo movimientos ni presupuesto (lo informa quien
+/// llama). Las de fábrica y las que tienen subcategorías no se eliminan: se archivan.
+pub fn eliminar_categoria(
+    id_categoria: &str,
+    categorias_existentes: &[Categoria],
+    tuvo_movimientos: bool,
+    tuvo_presupuesto: bool,
+) -> Result<CategoriaEliminada, Vec<ErrorDominio>> {
+    let Some(categoria) = categorias_existentes.iter().find(|c| c.id == id_categoria) else {
+        return Err(categoria_inexistente());
+    };
+
+    let mut errores: Vec<ErrorDominio> = Vec::new();
+    if categoria.de_fabrica {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "Las categorías de fábrica no se eliminan. Archívala si ya no la quieres",
+        ));
+    }
+    if categorias_existentes
+        .iter()
+        .any(|c| c.id_padre.as_deref() == Some(categoria.id.as_str()))
+    {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "La categoría tiene subcategorías y no se puede eliminar. Archívala en su lugar",
+        ));
+    }
+    if tuvo_movimientos || tuvo_presupuesto {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "No se puede eliminar una categoría que tuvo movimientos o presupuesto. Archívala en su lugar",
+        ));
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
+
+    Ok(CategoriaEliminada {
+        id_categoria: categoria.id.clone(),
+    })
+}
+
+/// Evento: límite de gasto mensual de una categoría o subcategoría (RF-PRE-01). Rige desde el
+/// mes `desde` y se repite cada mes hasta que otro evento lo cambie o lo quite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimiteDefinido {
+    pub id_categoria: String,
+    /// Monto positivo en la moneda base.
+    pub monto: rust_decimal::Decimal,
+    /// Umbral de aviso en porcentaje entero, de 1 a 99.
+    pub umbral: u32,
+    /// Mes desde el que rige, `AAAA-MM`.
+    pub desde: String,
+}
+
+/// Evento: la categoría deja de tener límite desde el mes `desde` (`AAAA-MM`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimiteQuitado {
+    pub id_categoria: String,
+    pub desde: String,
+}
+
+/// Un cambio en el historial de límites, en el orden en que se registró.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CambioLimite {
+    Definido(LimiteDefinido),
+    Quitado(LimiteQuitado),
+}
+
+impl CambioLimite {
+    pub fn id_categoria(&self) -> &str {
+        match self {
+            CambioLimite::Definido(l) => &l.id_categoria,
+            CambioLimite::Quitado(q) => &q.id_categoria,
+        }
+    }
+
+    pub fn desde(&self) -> &str {
+        match self {
+            CambioLimite::Definido(l) => &l.desde,
+            CambioLimite::Quitado(q) => &q.desde,
+        }
+    }
+}
+
+/// Valida que `mes` tenga el formato `AAAA-MM` con un mes entre 01 y 12.
+pub fn validar_mes(mes: &str) -> Result<(), ErrorDominio> {
+    let err = || ErrorDominio::nuevo(Campo::Mes, "El mes debe tener el formato AAAA-MM");
+    let b = mes.as_bytes();
+    if b.len() != 7 || b[4] != b'-' {
+        return Err(err());
+    }
+    if !b[..4].iter().all(|c| c.is_ascii_digit()) || !b[5..].iter().all(|c| c.is_ascii_digit()) {
+        return Err(err());
+    }
+    let numero: u32 = mes[5..].parse().map_err(|_| err())?;
+    if !(1..=12).contains(&numero) {
+        return Err(err());
+    }
+    Ok(())
+}
+
+fn categoria_de_gasto_para_limite(
+    id_categoria: &str,
+    categorias_existentes: &[Categoria],
+    errores: &mut Vec<ErrorDominio>,
+) {
+    match categorias_existentes.iter().find(|c| c.id == id_categoria) {
+        None => errores.push(ErrorDominio::nuevo(Campo::Categoria, "La categoría no existe")),
+        Some(c) if c.tipo != TipoMovimiento::Gasto => errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "Solo las categorías de gasto pueden tener un límite",
+        )),
+        Some(_) => {}
+    }
+}
+
+/// Define el límite mensual de una categoría o subcategoría de gasto: monto mayor que cero,
+/// umbral de 1 a 99 y mes `AAAA-MM` desde el que rige.
+pub fn definir_limite(
+    id_categoria: &str,
+    monto: &str,
+    umbral: u32,
+    desde: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<LimiteDefinido, Vec<ErrorDominio>> {
+    let mut errores: Vec<ErrorDominio> = Vec::new();
+    categoria_de_gasto_para_limite(id_categoria, categorias_existentes, &mut errores);
+
+    let monto_decimal = match monto.trim().parse::<rust_decimal::Decimal>() {
+        Ok(m) if m > rust_decimal::Decimal::ZERO => Some(m),
+        Ok(_) => {
+            errores.push(ErrorDominio::nuevo(
+                Campo::Monto,
+                "El límite debe ser mayor que cero",
+            ));
+            None
+        }
+        Err(_) => {
+            errores.push(ErrorDominio::nuevo(
+                Campo::Monto,
+                "El límite debe ser un número",
+            ));
+            None
+        }
+    };
+    if !(1..=99).contains(&umbral) {
+        errores.push(ErrorDominio::nuevo(
+            Campo::Umbral,
+            "El umbral de aviso debe estar entre 1% y 99%",
+        ));
+    }
+    if let Err(e) = validar_mes(desde) {
+        errores.push(e);
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
+    let Some(monto) = monto_decimal else {
+        return Err(errores);
+    };
+    Ok(LimiteDefinido {
+        id_categoria: id_categoria.to_string(),
+        monto,
+        umbral,
+        desde: desde.to_string(),
+    })
+}
+
+/// Quita el límite de una categoría desde el mes `desde`; los meses anteriores lo conservan.
+pub fn quitar_limite(
+    id_categoria: &str,
+    desde: &str,
+    categorias_existentes: &[Categoria],
+) -> Result<LimiteQuitado, Vec<ErrorDominio>> {
+    let mut errores: Vec<ErrorDominio> = Vec::new();
+    categoria_de_gasto_para_limite(id_categoria, categorias_existentes, &mut errores);
+    if let Err(e) = validar_mes(desde) {
+        errores.push(e);
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
+    Ok(LimiteQuitado {
+        id_categoria: id_categoria.to_string(),
+        desde: desde.to_string(),
+    })
+}
+
+/// Límite que rige en `mes` (`AAAA-MM`) para una categoría. `historial` va en el orden en que se
+/// registraron los cambios: gana el último que aplica (`desde` menor o igual al mes). Un cambio
+/// posterior no altera los meses anteriores. Devuelve `None` si no hay límite ese mes.
+pub fn limite_vigente<'a>(
+    historial: &'a [CambioLimite],
+    id_categoria: &str,
+    mes: &str,
+) -> Option<&'a LimiteDefinido> {
+    let mut vigente = None;
+    for cambio in historial {
+        if cambio.id_categoria() != id_categoria || cambio.desde() > mes {
+            continue;
+        }
+        vigente = match cambio {
+            CambioLimite::Definido(l) => Some(l),
+            CambioLimite::Quitado(_) => None,
+        };
+    }
+    vigente
 }
 
 /// Devuelve el catálogo de categorías predefinidas de fábrica (7 de gasto y 4 de ingreso).
@@ -1191,66 +1535,77 @@ pub fn categorias_de_fabrica() -> Vec<Categoria> {
             nombre: "Alimentación".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:transporte".into(),
             nombre: "Transporte".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:servicios".into(),
             nombre: "Servicios".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:salud".into(),
             nombre: "Salud".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:educacion".into(),
             nombre: "Educación".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:entretenimiento".into(),
             nombre: "Entretenimiento".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "gasto:otros".into(),
             nombre: "Otros gastos".into(),
             tipo: TipoMovimiento::Gasto,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:salario".into(),
             nombre: "Salario".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:ventas".into(),
             nombre: "Ventas".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:regalos".into(),
             nombre: "Regalos".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
         Categoria {
             id: "ingreso:otros".into(),
             nombre: "Otros ingresos".into(),
             tipo: TipoMovimiento::Ingreso,
             de_fabrica: true,
+            id_padre: None,
         },
     ]
 }
@@ -2929,8 +3284,14 @@ mod tests {
     #[test]
     fn crear_categoria_valida() {
         let cats = categorias_de_fabrica();
-        let (cat, ev) = crear_categoria("cat-1".into(), "Mascotas", TipoMovimiento::Gasto, &cats)
-            .expect("debe crear categoría válida");
+        let (cat, ev) = crear_categoria(
+            "cat-1".into(),
+            "Mascotas",
+            TipoMovimiento::Gasto,
+            None,
+            &cats,
+        )
+        .expect("debe crear categoría válida");
 
         assert_eq!(cat.nombre, "Mascotas");
         assert_eq!(cat.tipo, TipoMovimiento::Gasto);
@@ -2942,7 +3303,7 @@ mod tests {
 
     #[test]
     fn crear_categoria_nombre_vacio_falla() {
-        let err = crear_categoria("cat-2".into(), "   ", TipoMovimiento::Gasto, &[])
+        let err = crear_categoria("cat-2".into(), "   ", TipoMovimiento::Gasto, None, &[])
             .expect_err("nombre vacío debe fallar");
         assert!(err.iter().any(|e| e.campo == Campo::Nombre));
     }
@@ -2950,8 +3311,14 @@ mod tests {
     #[test]
     fn crear_categoria_repetida_sin_distinguir_mayusculas_falla() {
         let cats = categorias_de_fabrica();
-        let err = crear_categoria("cat-3".into(), "alimentación", TipoMovimiento::Gasto, &cats)
-            .expect_err("categoría repetida debe fallar");
+        let err = crear_categoria(
+            "cat-3".into(),
+            "alimentación",
+            TipoMovimiento::Gasto,
+            None,
+            &cats,
+        )
+        .expect_err("categoría repetida debe fallar");
         assert!(err.iter().any(|e| e.campo == Campo::Nombre));
     }
 
@@ -2959,8 +3326,295 @@ mod tests {
     fn crear_categoria_mismo_nombre_distinto_tipo_pasa() {
         let cats = categorias_de_fabrica();
         // "Otros" existe en Ingreso, permitimos crear "Otros" en Gasto
-        let res = crear_categoria("cat-4".into(), "Otros", TipoMovimiento::Gasto, &cats);
+        let res = crear_categoria("cat-4".into(), "Otros", TipoMovimiento::Gasto, None, &cats);
         assert!(res.is_ok());
+    }
+
+    #[test]
+    fn subcategoria_guarda_su_padre_en_la_categoria_y_en_el_evento() {
+        let cats = categorias_de_fabrica();
+        let (cat, ev) = crear_categoria(
+            "sub-1".into(),
+            "Mercado",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la subcategoría");
+        assert_eq!(cat.id_padre.as_deref(), Some("gasto:alimentacion"));
+        assert_eq!(ev.id_padre.as_deref(), Some("gasto:alimentacion"));
+    }
+
+    #[test]
+    fn hermanas_con_mismo_nombre_sin_mayusculas_ni_acentos_fallan() {
+        let mut cats = categorias_de_fabrica();
+        let (mercado, _) = crear_categoria(
+            "sub-1".into(),
+            "Mercado",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la primera");
+        cats.push(mercado);
+        let err = crear_categoria(
+            "sub-2".into(),
+            "  mércado ",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect_err("hermanas repetidas deben fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Nombre));
+    }
+
+    #[test]
+    fn mismo_nombre_bajo_padres_distintos_pasa() {
+        let mut cats = categorias_de_fabrica();
+        let (otros, _) = crear_categoria(
+            "sub-1".into(),
+            "Otros",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la primera");
+        cats.push(otros);
+        let res = crear_categoria(
+            "sub-2".into(),
+            "Otros",
+            TipoMovimiento::Gasto,
+            Some("gasto:transporte"),
+            &cats,
+        );
+        assert!(res.is_ok());
+    }
+
+    #[test]
+    fn subcategoria_dentro_de_subcategoria_falla() {
+        let mut cats = categorias_de_fabrica();
+        let (sub, _) = crear_categoria(
+            "sub-1".into(),
+            "Mercado",
+            TipoMovimiento::Gasto,
+            Some("gasto:alimentacion"),
+            &cats,
+        )
+        .expect("debe crear la subcategoría");
+        cats.push(sub);
+        let err = crear_categoria(
+            "sub-2".into(),
+            "Frutas",
+            TipoMovimiento::Gasto,
+            Some("sub-1"),
+            &cats,
+        )
+        .expect_err("tercer nivel debe fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Padre));
+    }
+
+    #[test]
+    fn subcategoria_de_tipo_distinto_al_de_su_padre_falla() {
+        let cats = categorias_de_fabrica();
+        let err = crear_categoria(
+            "sub-1".into(),
+            "Extra",
+            TipoMovimiento::Gasto,
+            Some("ingreso:salario"),
+            &cats,
+        )
+        .expect_err("tipo distinto al del padre debe fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Tipo));
+    }
+
+    #[test]
+    fn padre_inexistente_falla() {
+        let cats = categorias_de_fabrica();
+        let err = crear_categoria(
+            "sub-1".into(),
+            "Extra",
+            TipoMovimiento::Gasto,
+            Some("no-existe"),
+            &cats,
+        )
+        .expect_err("padre inexistente debe fallar");
+        assert!(err.iter().any(|e| e.campo == Campo::Padre));
+    }
+
+    #[test]
+    fn normalizar_nombre_quita_acentos_y_mayusculas_pero_conserva_la_enie() {
+        assert_eq!(
+            normalizar_nombre("  Mercado   del SÁBADO "),
+            "mercado del sabado"
+        );
+        assert_eq!(normalizar_nombre("Año"), "año");
+        assert_ne!(normalizar_nombre("año"), normalizar_nombre("ano"));
+    }
+
+    #[test]
+    fn definir_limite_valido_en_categoria_y_en_subcategoria() {
+        let cats = categorias_con_subcategorias();
+        let l = definir_limite("gasto:alimentacion", "60000.00", 80, "2026-11", &cats)
+            .expect("debe definir el límite");
+        assert_eq!(l.id_categoria, "gasto:alimentacion");
+        assert_eq!(l.monto, rust_decimal_macros::dec!(60000.00));
+        assert_eq!(l.umbral, 80);
+        assert_eq!(l.desde, "2026-11");
+        assert!(definir_limite("sub-1", " 150.5 ", 1, "2026-11", &cats).is_ok());
+        assert!(definir_limite("sub-1", "150.5", 99, "2026-11", &cats).is_ok());
+    }
+
+    #[test]
+    fn definir_limite_rechaza_indicando_el_campo() {
+        let cats = categorias_con_subcategorias();
+        let campos = |r: Result<LimiteDefinido, Vec<ErrorDominio>>| -> Vec<Campo> {
+            r.expect_err("debe rechazarse")
+                .into_iter()
+                .map(|e| e.campo)
+                .collect()
+        };
+        for monto in ["0", "-5", "abc", ""] {
+            let r = definir_limite("gasto:alimentacion", monto, 80, "2026-11", &cats);
+            assert!(campos(r).contains(&Campo::Monto), "monto {monto:?}");
+        }
+        for umbral in [0, 100] {
+            let r = definir_limite("gasto:alimentacion", "100", umbral, "2026-11", &cats);
+            assert!(campos(r).contains(&Campo::Umbral), "umbral {umbral}");
+        }
+        for mes in ["2026-13", "2026-00", "2026-1", "nov", "2026/11"] {
+            let r = definir_limite("gasto:alimentacion", "100", 80, mes, &cats);
+            assert!(campos(r).contains(&Campo::Mes), "mes {mes:?}");
+        }
+        for id in ["no-existe", "ingreso:salario"] {
+            let r = definir_limite(id, "100", 80, "2026-11", &cats);
+            assert!(campos(r).contains(&Campo::Categoria), "categoría {id:?}");
+        }
+    }
+
+    #[test]
+    fn quitar_limite_valida_categoria_y_mes() {
+        let cats = categorias_con_subcategorias();
+        let q = quitar_limite("sub-2", "2026-12", &cats).expect("debe quitar");
+        assert_eq!(q.id_categoria, "sub-2");
+        assert_eq!(q.desde, "2026-12");
+        assert!(quitar_limite("no-existe", "2026-12", &cats).is_err());
+        assert!(quitar_limite("sub-2", "diciembre", &cats).is_err());
+    }
+
+    #[test]
+    fn limite_vigente_sigue_los_cambios_mes_a_mes() {
+        let d = |s: &str| s.parse::<rust_decimal::Decimal>().unwrap();
+        let definido = |monto: &str, desde: &str| {
+            CambioLimite::Definido(LimiteDefinido {
+                id_categoria: "gasto:alimentacion".into(),
+                monto: d(monto),
+                umbral: 80,
+                desde: desde.into(),
+            })
+        };
+        let historial = vec![
+            definido("60000.00", "2026-10"),
+            definido("80000.00", "2026-11"),
+            CambioLimite::Quitado(LimiteQuitado {
+                id_categoria: "gasto:alimentacion".into(),
+                desde: "2026-12".into(),
+            }),
+        ];
+        let monto_en =
+            |mes: &str| limite_vigente(&historial, "gasto:alimentacion", mes).map(|l| l.monto);
+        assert_eq!(monto_en("2026-09"), None);
+        assert_eq!(monto_en("2026-10"), Some(d("60000.00")));
+        assert_eq!(monto_en("2026-11"), Some(d("80000.00")));
+        assert_eq!(monto_en("2026-12"), None);
+        assert_eq!(monto_en("2027-01"), None);
+        assert!(limite_vigente(&historial, "gasto:transporte", "2026-11").is_none());
+    }
+
+    fn categorias_con_subcategorias() -> Vec<Categoria> {
+        let mut cats = categorias_de_fabrica();
+        for (id, nombre) in [("sub-1", "Mercado"), ("sub-2", "Delivery")] {
+            let (c, _) = crear_categoria(
+                id.into(),
+                nombre,
+                TipoMovimiento::Gasto,
+                Some("gasto:alimentacion"),
+                &cats,
+            )
+            .expect("debe crear la subcategoría");
+            cats.push(c);
+        }
+        cats
+    }
+
+    #[test]
+    fn renombrar_categoria_devuelve_el_evento_con_el_nombre_limpio() {
+        let cats = categorias_con_subcategorias();
+        let ev = renombrar_categoria("sub-1", "  Supermercado ", &cats).expect("debe renombrar");
+        assert_eq!(ev.id_categoria, "sub-1");
+        assert_eq!(ev.nombre, "Supermercado");
+    }
+
+    #[test]
+    fn renombrar_al_nombre_de_una_hermana_falla() {
+        let cats = categorias_con_subcategorias();
+        let err = renombrar_categoria("sub-1", "DELIVERY", &cats)
+            .expect_err("no puede repetir a su hermana");
+        assert!(err.iter().any(|e| e.campo == Campo::Nombre));
+    }
+
+    #[test]
+    fn renombrar_cambiando_solo_mayusculas_o_acentos_de_su_propio_nombre_pasa() {
+        let cats = categorias_con_subcategorias();
+        assert!(renombrar_categoria("sub-1", "MÉRCADO", &cats).is_ok());
+    }
+
+    #[test]
+    fn renombrar_con_nombre_vacio_o_categoria_inexistente_falla() {
+        let cats = categorias_con_subcategorias();
+        let vacio = renombrar_categoria("sub-1", "   ", &cats).expect_err("nombre vacío");
+        assert!(vacio.iter().any(|e| e.campo == Campo::Nombre));
+        let falta = renombrar_categoria("no-existe", "Algo", &cats).expect_err("no existe");
+        assert!(falta.iter().any(|e| e.campo == Campo::Categoria));
+    }
+
+    #[test]
+    fn archivar_categoria_existente_pasa_e_inexistente_falla() {
+        let cats = categorias_con_subcategorias();
+        assert_eq!(
+            archivar_categoria("sub-2", &cats)
+                .expect("debe archivar")
+                .id_categoria,
+            "sub-2"
+        );
+        assert!(archivar_categoria("no-existe", &cats).is_err());
+    }
+
+    #[test]
+    fn eliminar_categoria_sin_uso_pasa() {
+        let cats = categorias_con_subcategorias();
+        let ev = eliminar_categoria("sub-2", &cats, false, false).expect("sin uso se elimina");
+        assert_eq!(ev.id_categoria, "sub-2");
+    }
+
+    #[test]
+    fn eliminar_categoria_con_movimientos_o_presupuesto_se_rechaza() {
+        let cats = categorias_con_subcategorias();
+        for (movimientos, presupuesto) in [(true, false), (false, true), (true, true)] {
+            let err = eliminar_categoria("sub-2", &cats, movimientos, presupuesto)
+                .expect_err("debe rechazarse");
+            assert!(err.iter().any(|e| e.campo == Campo::Categoria));
+        }
+    }
+
+    #[test]
+    fn eliminar_categoria_de_fabrica_o_con_subcategorias_se_rechaza() {
+        let cats = categorias_con_subcategorias();
+        // "gasto:alimentacion" es de fábrica y además tiene subcategorías.
+        let err = eliminar_categoria("gasto:alimentacion", &cats, false, false)
+            .expect_err("debe rechazarse");
+        assert!(err.iter().any(|e| e.campo == Campo::Categoria));
+        // "gasto:transporte" es de fábrica, sin subcategorías.
+        assert!(eliminar_categoria("gasto:transporte", &cats, false, false).is_err());
     }
 
     // ── Pruebas de Registrar Movimiento ──

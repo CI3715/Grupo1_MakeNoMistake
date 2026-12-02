@@ -136,6 +136,8 @@ pub struct CategoriaDatos {
     pub nombre: String,
     pub tipo: String,
     pub es_fabrica: bool,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 /// Deserializa y valida la carga de un evento `CategoriaCreada` para la proyección.
@@ -163,6 +165,10 @@ pub fn deserializar_categoria(datos: &str) -> Result<CategoriaDatos, ErrorAplica
             .or_else(|| valor.get("de_fabrica"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        id_padre: valor
+            .get("id_padre")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     })
 }
 
@@ -376,14 +382,18 @@ pub fn serializar_categoria(evento: &CategoriaCreada) -> String {
         TipoMovimiento::Ingreso => "ingreso",
         TipoMovimiento::Gasto => "egreso",
     };
-    json!({
+    let mut valor = json!({
         "id": evento.id_categoria,
         "id_categoria": evento.id_categoria,
         "nombre": evento.nombre,
         "tipo": tipo_proy,
         "es_fabrica": false,
-    })
-    .to_string()
+    });
+    // Solo las subcategorías llevan `id_padre`: los eventos de primer nivel no cambian.
+    if let Some(padre) = &evento.id_padre {
+        valor["id_padre"] = json!(padre);
+    }
+    valor.to_string()
 }
 
 /// Deserializa una cadena JSON para reconstruir una [`CategoriaCreada`] de dominio.
@@ -396,6 +406,10 @@ pub fn deserializar_evento_categoria(datos: &str) -> Result<CategoriaCreada, Err
         id_categoria: texto_alternativo(&valor, "id_categoria", "id")?,
         nombre: texto(&valor, "nombre")?,
         tipo,
+        id_padre: valor
+            .get("id_padre")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     })
 }
 
@@ -509,6 +523,102 @@ pub fn deserializar_tasa_registrada(datos: &str) -> Result<TasaRegistradaDatos, 
         valor,
         fecha,
         fuente,
+    })
+}
+
+/// Serializa un evento `CategoriaRenombrada`.
+pub fn serializar_categoria_renombrada(evento: &dominio::CategoriaRenombrada) -> String {
+    json!({ "id_categoria": evento.id_categoria, "nombre": evento.nombre }).to_string()
+}
+
+/// Deserializa un evento `CategoriaRenombrada`: devuelve `(id_categoria, nombre)`.
+pub fn deserializar_categoria_renombrada(datos: &str) -> Result<(String, String), ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    Ok((texto(&valor, "id_categoria")?, texto(&valor, "nombre")?))
+}
+
+/// Serializa un evento `CategoriaArchivada`.
+pub fn serializar_categoria_archivada(evento: &dominio::CategoriaArchivada) -> String {
+    json!({ "id_categoria": evento.id_categoria }).to_string()
+}
+
+/// Deserializa un evento `CategoriaArchivada` y devuelve el id de la categoría.
+pub fn deserializar_categoria_archivada(datos: &str) -> Result<String, ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    texto(&valor, "id_categoria")
+}
+
+/// Serializa un evento `CategoriaEliminada`.
+pub fn serializar_categoria_eliminada(evento: &dominio::CategoriaEliminada) -> String {
+    json!({ "id_categoria": evento.id_categoria }).to_string()
+}
+
+/// Deserializa un evento `CategoriaEliminada` y devuelve el id de la categoría.
+pub fn deserializar_categoria_eliminada(datos: &str) -> Result<String, ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    texto(&valor, "id_categoria")
+}
+
+/// Serializa un evento `LimiteDefinido`.
+pub fn serializar_limite_definido(evento: &dominio::LimiteDefinido) -> String {
+    json!({
+        "id_categoria": evento.id_categoria,
+        "monto": evento.monto.to_string(),
+        "umbral": evento.umbral,
+        "desde": evento.desde,
+    })
+    .to_string()
+}
+
+/// Deserializa y valida un evento `LimiteDefinido` (monto positivo, umbral de 1 a 99, mes válido).
+pub fn deserializar_limite_definido(
+    datos: &str,
+) -> Result<dominio::LimiteDefinido, ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    let monto: rust_decimal::Decimal = texto(&valor, "monto")?
+        .parse()
+        .map_err(|_| ErrorAplicacion::Interno("monto de límite inválido".to_string()))?;
+    if monto <= rust_decimal::Decimal::ZERO {
+        return Err(ErrorAplicacion::Interno(
+            "el monto del límite debe ser positivo".to_string(),
+        ));
+    }
+    let umbral = valor
+        .get("umbral")
+        .and_then(|v| v.as_u64())
+        .and_then(|u| u32::try_from(u).ok())
+        .filter(|u| (1..=99).contains(u))
+        .ok_or_else(|| ErrorAplicacion::Interno("umbral de límite fuera de 1 a 99".to_string()))?;
+    let desde = texto(&valor, "desde")?;
+    dominio::validar_mes(&desde).map_err(|e| ErrorAplicacion::Interno(e.mensaje))?;
+    Ok(dominio::LimiteDefinido {
+        id_categoria: texto(&valor, "id_categoria")?,
+        monto,
+        umbral,
+        desde,
+    })
+}
+
+/// Serializa un evento `LimiteQuitado`.
+pub fn serializar_limite_quitado(evento: &dominio::LimiteQuitado) -> String {
+    json!({ "id_categoria": evento.id_categoria, "desde": evento.desde }).to_string()
+}
+
+/// Deserializa y valida un evento `LimiteQuitado`.
+pub fn deserializar_limite_quitado(
+    datos: &str,
+) -> Result<dominio::LimiteQuitado, ErrorAplicacion> {
+    let valor: Value = serde_json::from_str(datos)
+        .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
+    let desde = texto(&valor, "desde")?;
+    dominio::validar_mes(&desde).map_err(|e| ErrorAplicacion::Interno(e.mensaje))?;
+    Ok(dominio::LimiteQuitado {
+        id_categoria: texto(&valor, "id_categoria")?,
+        desde,
     })
 }
 
@@ -726,10 +836,30 @@ mod pruebas {
             id_categoria: "cat-1".to_string(),
             nombre: "Mascotas".to_string(),
             tipo: TipoMovimiento::Gasto,
+            id_padre: None,
         };
         let json_cat = serializar_categoria(&cat);
         assert_eq!(deserializar_evento_categoria(&json_cat).unwrap(), cat);
         assert_eq!(deserializar_categoria(&json_cat).unwrap().id, "cat-1");
+        // Una categoría de primer nivel no escribe la clave `id_padre`.
+        assert!(!json_cat.contains("id_padre"));
+
+        // Una subcategoría hace ida y vuelta con su padre.
+        let sub = CategoriaCreada {
+            id_categoria: "cat-2".to_string(),
+            nombre: "Mercado".to_string(),
+            tipo: TipoMovimiento::Gasto,
+            id_padre: Some("gasto:alimentacion".to_string()),
+        };
+        let json_sub = serializar_categoria(&sub);
+        assert_eq!(deserializar_evento_categoria(&json_sub).unwrap(), sub);
+        assert_eq!(
+            deserializar_categoria(&json_sub)
+                .unwrap()
+                .id_padre
+                .as_deref(),
+            Some("gasto:alimentacion")
+        );
     }
 
     #[test]
@@ -856,5 +986,89 @@ mod pruebas {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod pruebas_eventos_categoria {
+    use super::*;
+
+    #[test]
+    fn renombrar_archivar_y_eliminar_hacen_ida_y_vuelta() {
+        let ren = dominio::CategoriaRenombrada {
+            id_categoria: "sub-1".to_string(),
+            nombre: "Supermercado".to_string(),
+        };
+        assert_eq!(
+            deserializar_categoria_renombrada(&serializar_categoria_renombrada(&ren)).unwrap(),
+            ("sub-1".to_string(), "Supermercado".to_string())
+        );
+        let arc = dominio::CategoriaArchivada {
+            id_categoria: "sub-2".to_string(),
+        };
+        assert_eq!(
+            deserializar_categoria_archivada(&serializar_categoria_archivada(&arc)).unwrap(),
+            "sub-2"
+        );
+        let eli = dominio::CategoriaEliminada {
+            id_categoria: "sub-3".to_string(),
+        };
+        assert_eq!(
+            deserializar_categoria_eliminada(&serializar_categoria_eliminada(&eli)).unwrap(),
+            "sub-3"
+        );
+    }
+
+    #[test]
+    fn un_evento_sin_id_o_sin_nombre_se_rechaza() {
+        assert!(deserializar_categoria_renombrada("{}").is_err());
+        assert!(deserializar_categoria_renombrada(r#"{"id_categoria":"x"}"#).is_err());
+        assert!(deserializar_categoria_archivada("{}").is_err());
+        assert!(deserializar_categoria_eliminada("no es json").is_err());
+    }
+}
+
+#[cfg(test)]
+mod pruebas_eventos_limite {
+    use super::*;
+
+    #[test]
+    fn los_eventos_de_limite_hacen_ida_y_vuelta() {
+        let definido = dominio::LimiteDefinido {
+            id_categoria: "gasto:alimentacion".to_string(),
+            monto: rust_decimal_macros::dec!(60000.00),
+            umbral: 80,
+            desde: "2026-11".to_string(),
+        };
+        assert_eq!(
+            deserializar_limite_definido(&serializar_limite_definido(&definido)).unwrap(),
+            definido
+        );
+        let quitado = dominio::LimiteQuitado {
+            id_categoria: "gasto:alimentacion".to_string(),
+            desde: "2026-12".to_string(),
+        };
+        assert_eq!(
+            deserializar_limite_quitado(&serializar_limite_quitado(&quitado)).unwrap(),
+            quitado
+        );
+    }
+
+    #[test]
+    fn un_limite_malformado_se_rechaza() {
+        let con = |monto: &str, umbral: u32, desde: &str| {
+            format!(
+                r#"{{"id_categoria":"c","monto":"{monto}","umbral":{umbral},"desde":"{desde}"}}"#
+            )
+        };
+        assert!(deserializar_limite_definido(&con("100.00", 80, "2026-11")).is_ok());
+        assert!(deserializar_limite_definido(&con("-5", 80, "2026-11")).is_err());
+        assert!(deserializar_limite_definido(&con("0", 80, "2026-11")).is_err());
+        assert!(deserializar_limite_definido(&con("abc", 80, "2026-11")).is_err());
+        assert!(deserializar_limite_definido(&con("100", 0, "2026-11")).is_err());
+        assert!(deserializar_limite_definido(&con("100", 100, "2026-11")).is_err());
+        assert!(deserializar_limite_definido(&con("100", 80, "2026-13")).is_err());
+        assert!(deserializar_limite_definido("{}").is_err());
+        assert!(deserializar_limite_quitado(r#"{"id_categoria":"c"}"#).is_err());
     }
 }

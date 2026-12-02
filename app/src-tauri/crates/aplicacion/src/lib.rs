@@ -65,3 +65,5 @@ pub use vistas::{
     ListaCuentas, MonedaDto, MovimientoListado, ParFaltanteVista, PatrimonioVista,
     PrevisualizacionMovimiento, Subtotal, TasaListada, TasaUsadaVista,
 };
+
+pub use casos_de_uso::{LimiteListado, NuevoLimite};

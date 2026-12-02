@@ -119,6 +119,28 @@ pub struct DatosPrevisualizarMovimiento {
     pub monto: String,
 }
 
+/// Datos para definir el límite de gasto mensual de una categoría o subcategoría.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct NuevoLimite {
+    pub id_categoria: String,
+    /// Monto positivo en la moneda base (por ejemplo `"60000.00"`).
+    pub monto: String,
+    /// Umbral de aviso en porcentaje (1 a 99); si falta, 80.
+    #[serde(default)]
+    pub umbral: Option<u32>,
+}
+
+/// Límite que rige en el mes en curso para una categoría.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimiteListado {
+    pub id_categoria: String,
+    /// Monto con los decimales de la moneda base.
+    pub monto: String,
+    pub umbral: u32,
+    /// Mes desde el que rige, `AAAA-MM`.
+    pub desde: String,
+}
+
 /// Datos de entrada requeridos para crear una nueva categoría de usuario.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct NuevaCategoria {
@@ -126,6 +148,9 @@ pub struct NuevaCategoria {
     pub nombre: String,
     /// Tipo de movimiento al que pertenece (`"ingreso"` o `"gasto"`).
     pub tipo: String,
+    /// Id de la categoría padre para crear una subcategoría; `None` para una de primer nivel.
+    #[serde(default)]
+    pub id_padre: Option<String>,
 }
 
 /// Registro interno de un movimiento original proyectado junto con su orden de inserción.
@@ -163,6 +188,10 @@ struct EstadoLibro {
     monedas: Vec<Moneda>,
     cuentas: Vec<CuentaEnLibro>,
     categorias: Vec<Categoria>,
+    /// Ids de las categorías archivadas con su propio evento (las subcategorías heredan el archivo).
+    archivadas: HashSet<String>,
+    /// Historial de cambios de límites de presupuesto, en orden de registro.
+    limites: Vec<dominio::CambioLimite>,
     movimientos: Vec<MovimientoProyectado>,
     ajustes: Vec<AjusteProyectado>,
     tasas: Vec<dominio::Tasa>,
@@ -463,14 +492,18 @@ impl CasosDeUso {
     /// Lista todas las categorías disponibles (las 11 de fábrica más las creadas por el usuario).
     pub fn listar_categorias(&self) -> Result<Vec<CategoriaListada>, ErrorAplicacion> {
         let estado = self.proyectar_libro()?;
+        let archivadas = estado.archivadas;
         Ok(estado
             .categorias
             .into_iter()
             .map(|c| CategoriaListada {
+                archivada: archivadas.contains(&c.id)
+                    || c.id_padre.as_ref().is_some_and(|p| archivadas.contains(p)),
                 id: c.id,
                 nombre: c.nombre,
                 tipo: codec::tipo_movimiento_a_texto(&c.tipo).to_string(),
                 de_fabrica: c.de_fabrica,
+                id_padre: c.id_padre,
             })
             .collect())
     }
@@ -482,13 +515,22 @@ impl CasosDeUso {
         entrada: NuevaCategoria,
     ) -> Result<CategoriaListada, ErrorAplicacion> {
         let estado = self.proyectar_libro()?;
+        let id_padre = entrada
+            .id_padre
+            .as_deref()
+            .map(|p| id_categoria_canonico(p.trim()));
         let tipo_res = codec::texto_a_tipo_movimiento(&entrada.tipo);
 
         match tipo_res {
             Ok(tipo) => {
-                let (mut cat, mut ev) =
-                    crear_categoria(String::new(), &entrada.nombre, tipo, &estado.categorias)
-                        .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+                let (mut cat, mut ev) = crear_categoria(
+                    String::new(),
+                    &entrada.nombre,
+                    tipo,
+                    id_padre.as_deref(),
+                    &estado.categorias,
+                )
+                .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
 
                 let id_cat = self.ids.nuevo_id();
                 cat.id = id_cat.clone();
@@ -508,6 +550,8 @@ impl CasosDeUso {
                     nombre: cat.nombre,
                     tipo: codec::tipo_movimiento_a_texto(&cat.tipo).to_string(),
                     de_fabrica: cat.de_fabrica,
+                    id_padre: cat.id_padre,
+                    archivada: false,
                 })
             }
             Err(_) => {
@@ -525,6 +569,173 @@ impl CasosDeUso {
                 Err(ErrorAplicacion::Validacion(errs))
             }
         }
+    }
+
+    /// Renombra una categoría o subcategoría registrando el evento `CategoriaRenombrada`.
+    pub fn renombrar_categoria(&mut self, id: &str, nombre: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id.trim());
+        let ev = dominio::renombrar_categoria(&id, nombre, &estado.categorias)
+            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_CATEGORIA_RENOMBRADA,
+            codec::serializar_categoria_renombrada(&ev),
+        )
+    }
+
+    /// Archiva una categoría (y, por derivación, sus subcategorías) con el evento
+    /// `CategoriaArchivada`. Si ya estaba archivada no registra nada.
+    pub fn archivar_categoria(&mut self, id: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id.trim());
+        let ev = dominio::archivar_categoria(&id, &estado.categorias)
+            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        if estado.archivadas.contains(&id) {
+            return Ok(());
+        }
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_CATEGORIA_ARCHIVADA,
+            codec::serializar_categoria_archivada(&ev),
+        )
+    }
+
+    /// Elimina una categoría que nunca tuvo movimientos ni presupuesto con el evento
+    /// `CategoriaEliminada`; si los tuvo, se rechaza y el mensaje ofrece archivarla.
+    pub fn eliminar_categoria(&mut self, id: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id.trim());
+        let tuvo_movimientos = estado
+            .movimientos
+            .iter()
+            .any(|m| m.movimiento.id_categoria == id);
+        let tuvo_presupuesto = estado.limites.iter().any(|c| c.id_categoria() == id);
+        let ev = dominio::eliminar_categoria(
+            &id,
+            &estado.categorias,
+            tuvo_movimientos,
+            tuvo_presupuesto,
+        )
+        .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_CATEGORIA_ELIMINADA,
+            codec::serializar_categoria_eliminada(&ev),
+        )
+    }
+
+    fn mes_actual(&self) -> String {
+        self.reloj.hoy().get(..7).unwrap_or_default().to_string()
+    }
+
+    /// Define (o cambia) el límite de gasto mensual de una categoría o subcategoría (RF-PRE-01).
+    /// Rige desde el mes en curso y se repite cada mes hasta que se cambie o se quite.
+    pub fn definir_limite(
+        &mut self,
+        entrada: NuevoLimite,
+    ) -> Result<LimiteListado, ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(entrada.id_categoria.trim());
+        let mes = self.mes_actual();
+        let monto_limpio = normalizar_separador_decimal(&entrada.monto);
+        let ev = dominio::definir_limite(
+            &id,
+            &monto_limpio,
+            entrada.umbral.unwrap_or(80),
+            &mes,
+            &estado.categorias,
+        )
+        .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+
+        let decs = estado
+            .monedas
+            .iter()
+            .find(|m| m.codigo.eq_ignore_ascii_case(&estado.moneda_base))
+            .map(|m| m.decimales)
+            .unwrap_or(2);
+        if ev.monto.scale() > u32::from(decs) {
+            return Err(ErrorAplicacion::Validacion(vec![ErrorValidacion {
+                campo: Some("monto".to_string()),
+                mensaje: format!("El límite admite como máximo {decs} decimales en la moneda base"),
+            }]));
+        }
+
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_LIMITE_DEFINIDO,
+            codec::serializar_limite_definido(&ev),
+        )?;
+        Ok(LimiteListado {
+            id_categoria: ev.id_categoria,
+            monto: formatear_monto(ev.monto, decs),
+            umbral: ev.umbral,
+            desde: ev.desde,
+        })
+    }
+
+    /// Quita el límite de una categoría desde el mes en curso; los meses anteriores lo conservan.
+    pub fn quitar_limite(&mut self, id_categoria: &str) -> Result<(), ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id_categoria.trim());
+        let mes = self.mes_actual();
+        let ev = dominio::quitar_limite(&id, &mes, &estado.categorias)
+            .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
+        if dominio::limite_vigente(&estado.limites, &id, &mes).is_none() {
+            return Err(ErrorAplicacion::Validacion(vec![ErrorValidacion {
+                campo: Some("categoria".to_string()),
+                mensaje: "La categoría no tiene un límite activo".to_string(),
+            }]));
+        }
+        self.guardar_evento_de_categoria(
+            crate::proyector::TIPO_LIMITE_QUITADO,
+            codec::serializar_limite_quitado(&ev),
+        )
+    }
+
+    /// Límites que rigen en el mes en curso, uno por categoría.
+    pub fn listar_limites(&self) -> Result<Vec<LimiteListado>, ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        let mes = self.mes_actual();
+        let decs = estado
+            .monedas
+            .iter()
+            .find(|m| m.codigo.eq_ignore_ascii_case(&estado.moneda_base))
+            .map(|m| m.decimales)
+            .unwrap_or(2);
+        let mut ids: Vec<&str> = Vec::new();
+        for cambio in &estado.limites {
+            if !ids.contains(&cambio.id_categoria()) {
+                ids.push(cambio.id_categoria());
+            }
+        }
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| dominio::limite_vigente(&estado.limites, id, &mes))
+            .map(|l| LimiteListado {
+                id_categoria: l.id_categoria.clone(),
+                monto: formatear_monto(l.monto, decs),
+                umbral: l.umbral,
+                desde: l.desde.clone(),
+            })
+            .collect())
+    }
+
+    /// Historial completo de cambios de límites, en orden de registro (para el avance de cada mes).
+    pub fn historial_de_limites(&self) -> Result<Vec<dominio::CambioLimite>, ErrorAplicacion> {
+        Ok(self.proyectar_libro()?.limites)
+    }
+
+    fn guardar_evento_de_categoria(
+        &mut self,
+        tipo: &str,
+        datos: String,
+    ) -> Result<(), ErrorAplicacion> {
+        let evento = EventoRegistrado {
+            id: self.ids.nuevo_id(),
+            tipo: tipo.to_string(),
+            momento_registro: self.reloj.ahora_utc(),
+            dispositivo_origen: self.dispositivo.id_dispositivo(),
+            datos,
+        };
+        self.repositorio.guardar(&evento)?;
+        Ok(())
     }
 
     /// Registra un nuevo movimiento (ingreso o gasto) en una cuenta existente,
@@ -993,6 +1204,8 @@ impl CasosDeUso {
         let mut tasas = Vec::new();
         let mut moneda_base = "USD".to_string();
         let mut categorias = categorias_de_fabrica();
+        let mut archivadas: HashSet<String> = HashSet::new();
+        let mut limites: Vec<dominio::CambioLimite> = Vec::new();
         let mut movimientos: Vec<MovimientoProyectado> = Vec::new();
         let mut ajustes: Vec<AjusteProyectado> = Vec::new();
         let mut ids_de_grupo: HashSet<String> = HashSet::new();
@@ -1038,6 +1251,7 @@ impl CasosDeUso {
                             nombre: ev.nombre,
                             tipo,
                             de_fabrica: ev.es_fabrica,
+                            id_padre: ev.id_padre.map(|p| id_categoria_canonico(&p)),
                         });
                     }
                 }
@@ -1122,6 +1336,34 @@ impl CasosDeUso {
                     let id_tasa = codec::deserializar_tasa_eliminada(&e.datos)?;
                     tasas.retain(|t| t.id != id_tasa);
                 }
+                crate::proyector::TIPO_LIMITE_DEFINIDO => {
+                    // Un evento malformado (por ejemplo, importado) se ignora: no rompe el libro.
+                    if let Ok(l) = codec::deserializar_limite_definido(&e.datos) {
+                        limites.push(dominio::CambioLimite::Definido(l));
+                    }
+                }
+                crate::proyector::TIPO_LIMITE_QUITADO => {
+                    if let Ok(q) = codec::deserializar_limite_quitado(&e.datos) {
+                        limites.push(dominio::CambioLimite::Quitado(q));
+                    }
+                }
+                crate::proyector::TIPO_CATEGORIA_ARCHIVADA => {
+                    let id =
+                        id_categoria_canonico(&codec::deserializar_categoria_archivada(&e.datos)?);
+                    archivadas.insert(id);
+                }
+                crate::proyector::TIPO_CATEGORIA_RENOMBRADA => {
+                    let (id, nombre) = codec::deserializar_categoria_renombrada(&e.datos)?;
+                    let id = id_categoria_canonico(&id);
+                    if let Some(c) = categorias.iter_mut().find(|c| c.id == id) {
+                        c.nombre = nombre;
+                    }
+                }
+                crate::proyector::TIPO_CATEGORIA_ELIMINADA => {
+                    let id =
+                        id_categoria_canonico(&codec::deserializar_categoria_eliminada(&e.datos)?);
+                    categorias.retain(|c| c.id != id || c.de_fabrica);
+                }
                 TIPO_MONEDA_BASE_CAMBIADA => {
                     let ev = codec::deserializar_moneda_base_cambiada(&e.datos)?;
                     moneda_base = ev;
@@ -1131,6 +1373,8 @@ impl CasosDeUso {
         }
 
         Ok(EstadoLibro {
+            archivadas,
+            limites,
             ids_de_grupo,
             monedas,
             cuentas,

@@ -294,6 +294,7 @@ where
             tipo: "ingreso".to_string(),
             es_fabrica: false,
             estado: "activa".to_string(),
+            id_padre: None,
         }]
     );
     assert_eq!(

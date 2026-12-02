@@ -259,3 +259,25 @@ fn el_ejemplo_de_la_documentacion_es_valido_y_sus_saldos_son_los_anunciados() {
     del_script.sort();
     assert_eq!(del_script, de_la_app, "saldos del script vs. app");
 }
+
+#[test]
+fn reconstruir_saldos_funciona_con_subcategorias_archivadas_y_limites_de_presupuesto() {
+    let mut app = libro_completo();
+    let sub = app
+        .crear_categoria(aplicacion::NuevaCategoria {
+            nombre: "Café".to_string(),
+            tipo: "gasto".to_string(),
+            id_padre: Some("gasto:alimentacion".to_string()),
+        })
+        .unwrap();
+    app.definir_limite(aplicacion::NuevoLimite {
+        id_categoria: sub.id.clone(),
+        monto: "250.00".to_string(),
+        umbral: Some(80),
+    })
+    .unwrap();
+    app.renombrar_categoria(&sub.id, "Cafetería").unwrap();
+    app.archivar_categoria(&sub.id).unwrap();
+
+    comparar(&app);
+}

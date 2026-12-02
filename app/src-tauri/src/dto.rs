@@ -75,12 +75,20 @@ impl ErroresDto {
 //   rechace con un mensaje por campo y no con un error técnico.
 
 /// Categoría de gasto o de ingreso. `tipo`: "gasto" o "ingreso".
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct CategoriaDto {
     pub id: String,
     pub nombre: String,
     pub tipo: String,
     pub de_fabrica: bool,
+    /// Id de la categoría padre; `null` si es de primer nivel.
+    pub id_padre: Option<String>,
+    /// Alias de `id_padre` esperado por el árbol de categorías del frontend.
+    pub padre_id: Option<String>,
+    /// `true` si está archivada (ella o su padre): no se ofrece para movimientos nuevos.
+    pub archivada: bool,
+    /// `true` si existe otra categoría hermana con el mismo nombre normalizado (tras sincronizar).
+    pub nombre_repetido: bool,
 }
 
 /// Datos para crear una categoría propia. `tipo`: "gasto" o "ingreso".
@@ -91,6 +99,45 @@ pub struct NuevaCategoriaDto {
     pub nombre: String,
     #[serde(default)]
     pub tipo: String,
+    /// Id de la categoría padre para crear una subcategoría; ausente o `null` para una de primer nivel.
+    #[serde(default, alias = "padre_id")]
+    pub id_padre: Option<String>,
+}
+
+/// Datos para renombrar una categoría o subcategoría.
+#[derive(Deserialize)]
+pub struct RenombrarCategoriaDto {
+    #[serde(default, alias = "id")]
+    pub categoria_id: String,
+    #[serde(default)]
+    pub nombre: String,
+}
+
+/// Identificador de categoría recibido desde comandos del árbol.
+#[derive(Deserialize)]
+pub struct IdCategoriaDto {
+    #[serde(default, alias = "id")]
+    pub categoria_id: String,
+}
+
+/// Límite de gasto mensual vigente para una categoría o subcategoría.
+#[derive(Serialize)]
+pub struct LimiteDto {
+    pub id_categoria: String,
+    pub monto: String,
+    pub umbral: u32,
+    pub desde: String,
+}
+
+/// Datos para definir o actualizar el límite mensual de una categoría de gasto.
+#[derive(Deserialize)]
+pub struct NuevoLimiteDto {
+    #[serde(default)]
+    pub id_categoria: String,
+    #[serde(default)]
+    pub monto: String,
+    #[serde(default)]
+    pub umbral: Option<u32>,
 }
 
 /// Datos de un gasto o un ingreso nuevo (también para previsualizarlo).
@@ -265,6 +312,10 @@ impl From<aplicacion::CategoriaListada> for CategoriaDto {
             nombre: c.nombre,
             tipo: c.tipo,
             de_fabrica: c.de_fabrica,
+            padre_id: c.id_padre.clone(),
+            id_padre: c.id_padre,
+            archivada: c.archivada,
+            nombre_repetido: false,
         }
     }
 }
@@ -364,6 +415,28 @@ impl From<NuevaCategoriaDto> for aplicacion::NuevaCategoria {
         aplicacion::NuevaCategoria {
             nombre: d.nombre,
             tipo: d.tipo,
+            id_padre: d.id_padre,
+        }
+    }
+}
+
+impl From<aplicacion::LimiteListado> for LimiteDto {
+    fn from(l: aplicacion::LimiteListado) -> Self {
+        LimiteDto {
+            id_categoria: l.id_categoria,
+            monto: l.monto,
+            umbral: l.umbral,
+            desde: l.desde,
+        }
+    }
+}
+
+impl From<NuevoLimiteDto> for aplicacion::NuevoLimite {
+    fn from(d: NuevoLimiteDto) -> Self {
+        aplicacion::NuevoLimite {
+            id_categoria: d.id_categoria,
+            monto: d.monto,
+            umbral: d.umbral,
         }
     }
 }
@@ -692,9 +765,61 @@ mod tests {
             nombre: "Alimentación".into(),
             tipo: "gasto".into(),
             de_fabrica: true,
+            id_padre: None,
+            padre_id: None,
+            archivada: false,
+            nombre_repetido: false,
         };
         let v = serde_json::to_value(c).unwrap();
-        assert_eq!(claves(&v), vec!["de_fabrica", "id", "nombre", "tipo"]);
+        assert_eq!(
+            claves(&v),
+            vec![
+                "archivada",
+                "de_fabrica",
+                "id",
+                "id_padre",
+                "nombre",
+                "nombre_repetido",
+                "padre_id",
+                "tipo"
+            ]
+        );
+        // `id_padre` y `padre_id` viajan siempre: `null` en las de primer nivel.
+        assert!(v["id_padre"].is_null());
+        assert!(v["padre_id"].is_null());
+        assert_eq!(v["archivada"], json!(false));
+    }
+
+    #[test]
+    fn una_subcategoria_lleva_el_id_de_su_padre_en_el_json() {
+        let c = CategoriaDto {
+            id: "sub-1".into(),
+            nombre: "Mercado".into(),
+            tipo: "gasto".into(),
+            de_fabrica: false,
+            id_padre: Some("gasto:alimentacion".into()),
+            padre_id: Some("gasto:alimentacion".into()),
+            archivada: true,
+            nombre_repetido: false,
+        };
+        let v = serde_json::to_value(c).unwrap();
+        assert_eq!(v["id_padre"], json!("gasto:alimentacion"));
+        assert_eq!(v["padre_id"], json!("gasto:alimentacion"));
+        assert_eq!(v["archivada"], json!(true));
+    }
+
+    #[test]
+    fn la_entrada_de_categoria_acepta_id_padre_y_es_opcional() {
+        let sin: NuevaCategoriaDto = serde_json::from_value(json!({"nombre": "Hogar"})).unwrap();
+        assert!(sin.id_padre.is_none());
+        let nulo: NuevaCategoriaDto =
+            serde_json::from_value(json!({"nombre": "Hogar", "id_padre": null})).unwrap();
+        assert!(nulo.id_padre.is_none());
+        let con: NuevaCategoriaDto = serde_json::from_value(
+            json!({"nombre": "Mercado", "tipo": "gasto", "id_padre": "gasto:alimentacion"}),
+        )
+        .unwrap();
+        assert_eq!(con.id_padre.as_deref(), Some("gasto:alimentacion"));
     }
 
     #[test]
@@ -706,6 +831,18 @@ mod tests {
         let k: NuevaCategoriaDto = serde_json::from_value(json!({"nombre": "Mascotas"})).unwrap();
         assert_eq!(k.nombre, "Mascotas");
         assert!(k.tipo.is_empty());
+    }
+
+    #[test]
+    fn limite_tiene_los_campos_acordados() {
+        let l = LimiteDto {
+            id_categoria: "gasto:alimentacion".into(),
+            monto: "60000.00".into(),
+            umbral: 80,
+            desde: "2026-11".into(),
+        };
+        let v = serde_json::to_value(l).unwrap();
+        assert_eq!(claves(&v), vec!["desde", "id_categoria", "monto", "umbral"]);
     }
 
     #[test]

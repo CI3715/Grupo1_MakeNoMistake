@@ -1,7 +1,8 @@
 use crate::db::{self, insertar_evento};
 use aplicacion::proyector::{
-    self, catalogo_completo, decimales_de, moneda_base_cambiada, proyectar_categoria,
-    proyectar_cuenta, proyectar_moneda, proyectar_movimiento, proyectar_tasa, tasa_eliminada,
+    self, catalogo_completo, categoria_archivada, categoria_eliminada, categoria_renombrada,
+    decimales_de, moneda_base_cambiada, proyectar_categoria, proyectar_cuenta, proyectar_moneda,
+    proyectar_movimiento, proyectar_tasa, tasa_eliminada,
 };
 use aplicacion::puertos::{
     CategoriaProyectada, CuentaProyectada, ErrorRepositorio, EventoRegistrado, MonedaProyectada,
@@ -125,10 +126,36 @@ pub(crate) fn proyectar_evento(
             tipo: categoria.tipo,
             es_fabrica: i64::from(categoria.es_fabrica),
             estado: categoria.estado,
+            id_padre: categoria.id_padre,
             evento_origen: evento.id.clone(),
             actualizado_en: evento.momento_registro.clone(),
         };
         db::insertar_categoria(conn, &fila).map_err(error_repo)?;
+    }
+
+    if let Some((id, nombre)) = categoria_renombrada(evento).map_err(error_repo)? {
+        let cambiadas = db::renombrar_categoria(conn, &id, &nombre, &evento.momento_registro)
+            .map_err(error_repo)?;
+        if cambiadas == 0 {
+            return Err(ErrorRepositorio(format!("la categoría {id} no existe")));
+        }
+    }
+
+    if let Some(id) = categoria_archivada(evento).map_err(error_repo)? {
+        let cambiadas =
+            db::archivar_categoria(conn, &id, &evento.momento_registro).map_err(error_repo)?;
+        if cambiadas == 0 {
+            return Err(ErrorRepositorio(format!("la categoría {id} no existe")));
+        }
+    }
+
+    if let Some(id) = categoria_eliminada(evento).map_err(error_repo)? {
+        let borradas = db::eliminar_categoria(conn, &id).map_err(error_repo)?;
+        if borradas == 0 {
+            return Err(ErrorRepositorio(format!(
+                "la categoría {id} no existe o es de fábrica"
+            )));
+        }
     }
 
     if let Some(movimiento) = proyectar_movimiento(evento).map_err(error_repo)? {
@@ -370,6 +397,7 @@ impl RepositorioEventos for RepositorioEventosSqlite {
                     tipo: r.tipo,
                     es_fabrica: r.es_fabrica != 0,
                     estado: r.estado,
+                    id_padre: r.id_padre,
                 })
                 .collect()),
             Err(e) => Err(ErrorRepositorio(e.to_string())),

@@ -79,6 +79,8 @@ pub struct CategoriaProyectada {
     pub es_fabrica: bool,
     /// Estado (`"activa"` por defecto; `"inactiva"` al desactivarla).
     pub estado: String,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 /// Fila de la proyección materializada `movimientos` (modelo de lectura).
