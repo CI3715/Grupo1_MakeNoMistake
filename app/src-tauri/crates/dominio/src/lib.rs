@@ -7,6 +7,7 @@
 //! [`ConsolidacionSaldo`], [`DetalleConsolidacion`].
 
 pub mod division;
+pub mod presupuestos;
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;

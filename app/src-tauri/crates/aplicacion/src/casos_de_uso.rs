@@ -651,7 +651,7 @@ impl CasosDeUso {
             .find(|m| m.codigo.eq_ignore_ascii_case(&estado.moneda_base))
             .map(|m| m.decimales)
             .unwrap_or(2);
-        if ev.monto.scale() > u32::from(decs) {
+        if ev.monto.scale() > decs {
             return Err(ErrorAplicacion::Validacion(vec![ErrorValidacion {
                 campo: Some("monto".to_string()),
                 mensaje: format!("El límite admite como máximo {decs} decimales en la moneda base"),
@@ -720,6 +720,82 @@ impl CasosDeUso {
     /// Historial completo de cambios de límites, en orden de registro (para el avance de cada mes).
     pub fn historial_de_limites(&self) -> Result<Vec<dominio::CambioLimite>, ErrorAplicacion> {
         Ok(self.proyectar_libro()?.limites)
+    }
+
+    /// Calcula el avance del presupuesto mensual de una categoría o subcategoría para `mes`
+    /// (`AAAA-MM`), valorando cada gasto con la tasa de su propia fecha (RF-PRE-02, RF-PRE-03).
+    /// Devuelve `Ok(None)` si la categoría no tiene un límite vigente en ese mes.
+    pub fn calcular_avance_presupuesto(
+        &self,
+        id_categoria: &str,
+        mes: &str,
+    ) -> Result<Option<crate::presupuestos::AvancePresupuestoVista>, ErrorAplicacion> {
+        dominio::validar_mes(mes)
+            .map_err(|e| ErrorAplicacion::Validacion(convertir_errores(vec![e])))?;
+        let estado = self.proyectar_libro()?;
+        let id = id_categoria_canonico(id_categoria.trim());
+        let nodos: Vec<dominio::presupuestos::NodoCategoria> = estado
+            .categorias
+            .iter()
+            .map(dominio::presupuestos::NodoCategoria::from)
+            .collect();
+        let historial: Vec<dominio::presupuestos::CambioLimitePresupuesto> = estado
+            .limites
+            .iter()
+            .map(dominio::presupuestos::CambioLimitePresupuesto::from)
+            .collect();
+        let movs: Vec<Movimiento> = estado
+            .movimientos
+            .iter()
+            .map(|m| m.movimiento.clone())
+            .collect();
+        let ajustes: Vec<Ajuste> = estado.ajustes.iter().map(|a| a.ajuste.clone()).collect();
+        let ctx = dominio::presupuestos::ContextoPresupuesto {
+            moneda_base: &estado.moneda_base,
+            catalogo_monedas: &estado.monedas,
+            categorias: &nodos,
+            historial_limites: &historial,
+            movimientos: &movs,
+            ajustes: &ajustes,
+            tasas: &estado.tasas,
+        };
+        Ok(crate::presupuestos::avance_categoria_vista(&id, mes, &ctx))
+    }
+
+    /// Calcula el avance de todos los presupuestos vigentes en `mes` (`AAAA-MM`).
+    pub fn listar_avances_presupuestos(
+        &self,
+        mes: &str,
+    ) -> Result<Vec<crate::presupuestos::AvancePresupuestoVista>, ErrorAplicacion> {
+        dominio::validar_mes(mes)
+            .map_err(|e| ErrorAplicacion::Validacion(convertir_errores(vec![e])))?;
+        let estado = self.proyectar_libro()?;
+        let nodos: Vec<dominio::presupuestos::NodoCategoria> = estado
+            .categorias
+            .iter()
+            .map(dominio::presupuestos::NodoCategoria::from)
+            .collect();
+        let historial: Vec<dominio::presupuestos::CambioLimitePresupuesto> = estado
+            .limites
+            .iter()
+            .map(dominio::presupuestos::CambioLimitePresupuesto::from)
+            .collect();
+        let movs: Vec<Movimiento> = estado
+            .movimientos
+            .iter()
+            .map(|m| m.movimiento.clone())
+            .collect();
+        let ajustes: Vec<Ajuste> = estado.ajustes.iter().map(|a| a.ajuste.clone()).collect();
+        let ctx = dominio::presupuestos::ContextoPresupuesto {
+            moneda_base: &estado.moneda_base,
+            catalogo_monedas: &estado.monedas,
+            categorias: &nodos,
+            historial_limites: &historial,
+            movimientos: &movs,
+            ajustes: &ajustes,
+            tasas: &estado.tasas,
+        };
+        Ok(crate::presupuestos::avances_del_mes_vista(mes, &ctx))
     }
 
     fn guardar_evento_de_categoria(
@@ -806,12 +882,13 @@ impl CasosDeUso {
                 }
                 Err(ErrorAplicacion::Validacion(errores))
             }
-            Ok((_mov, mut ev_dom)) => {
+            Ok((mut mov_nuevo, mut ev_dom)) => {
                 if !errores.is_empty() {
                     return Err(ErrorAplicacion::Validacion(errores));
                 }
 
                 ev_dom.id_movimiento = self.ids.nuevo_id();
+                mov_nuevo.id = ev_dom.id_movimiento.clone();
                 let evento = EventoRegistrado {
                     id: self.ids.nuevo_id(),
                     tipo: TIPO_MOVIMIENTO_REGISTRADO.to_string(),
@@ -821,8 +898,43 @@ impl CasosDeUso {
                 };
                 self.repositorio.guardar(&evento)?;
 
+                // Detectar cruces de presupuesto (RF-PRE-03): no bloqueante y una sola vez por cruce.
+                let avisos = if !estado.limites.is_empty() && ev_dom.tipo == TipoMovimiento::Gasto {
+                    let nodos: Vec<dominio::presupuestos::NodoCategoria> = estado
+                        .categorias
+                        .iter()
+                        .map(dominio::presupuestos::NodoCategoria::from)
+                        .collect();
+                    let historial: Vec<dominio::presupuestos::CambioLimitePresupuesto> = estado
+                        .limites
+                        .iter()
+                        .map(dominio::presupuestos::CambioLimitePresupuesto::from)
+                        .collect();
+                    let movs_previos: Vec<Movimiento> = estado
+                        .movimientos
+                        .iter()
+                        .map(|m| m.movimiento.clone())
+                        .collect();
+                    let ajustes_previos: Vec<Ajuste> =
+                        estado.ajustes.iter().map(|a| a.ajuste.clone()).collect();
+                    let ctx_previo = dominio::presupuestos::ContextoPresupuesto {
+                        moneda_base: &estado.moneda_base,
+                        catalogo_monedas: &estado.monedas,
+                        categorias: &nodos,
+                        historial_limites: &historial,
+                        movimientos: &movs_previos,
+                        ajustes: &ajustes_previos,
+                        tasas: &estado.tasas,
+                    };
+                    crate::presupuestos::avisos_al_registrar_vista(&mov_nuevo, &ctx_previo)
+                } else {
+                    Vec::new()
+                };
+
                 let cat = buscar_resumen_categoria(&ev_dom.id_categoria, &estado.categorias);
-                Ok(armar_movimiento_original_listado(&ev_dom, cat, &[]))
+                let mut listado = armar_movimiento_original_listado(&ev_dom, cat, &[]);
+                listado.avisos = avisos;
+                Ok(listado)
             }
         }
     }
@@ -1829,6 +1941,7 @@ fn armar_movimiento_original_listado(
         estado,
         corrige_a: None,
         ajustes,
+        avisos: Vec::new(),
     }
 }
 
@@ -1861,6 +1974,7 @@ fn armar_ajuste_listado(
         estado: "ajuste".to_string(),
         corrige_a: Some(original.id.clone()),
         ajustes: Vec::new(),
+        avisos: Vec::new(),
     }
 }
 

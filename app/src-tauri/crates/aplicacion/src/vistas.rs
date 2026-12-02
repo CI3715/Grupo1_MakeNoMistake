@@ -109,6 +109,9 @@ pub struct MovimientoListado {
     pub ajustes: Vec<String>,
     /// `true` si viene de un gasto de grupo: no se corrige desde el libro (Entrega 7).
     pub gasto_de_grupo: bool,
+    /// Avisos de presupuesto emitidos al registrar este gasto (Entrega 9, RF-PRE-03).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avisos: Vec<crate::presupuestos::AvisoPresupuestoVista>,
 }
 
 /// Desglose de los componentes que integran el saldo actual de una cuenta.
