@@ -136,6 +136,8 @@ pub struct CategoriaDatos {
     pub nombre: String,
     pub tipo: String,
     pub es_fabrica: bool,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
 }
 
 /// Deserializa y valida la carga de un evento `CategoriaCreada` para la proyección.
@@ -163,6 +165,10 @@ pub fn deserializar_categoria(datos: &str) -> Result<CategoriaDatos, ErrorAplica
             .or_else(|| valor.get("de_fabrica"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        id_padre: valor
+            .get("id_padre")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     })
 }
 
@@ -376,14 +382,18 @@ pub fn serializar_categoria(evento: &CategoriaCreada) -> String {
         TipoMovimiento::Ingreso => "ingreso",
         TipoMovimiento::Gasto => "egreso",
     };
-    json!({
+    let mut valor = json!({
         "id": evento.id_categoria,
         "id_categoria": evento.id_categoria,
         "nombre": evento.nombre,
         "tipo": tipo_proy,
         "es_fabrica": false,
-    })
-    .to_string()
+    });
+    // Solo las subcategorías llevan `id_padre`: los eventos de primer nivel no cambian.
+    if let Some(padre) = &evento.id_padre {
+        valor["id_padre"] = json!(padre);
+    }
+    valor.to_string()
 }
 
 /// Deserializa una cadena JSON para reconstruir una [`CategoriaCreada`] de dominio.
@@ -396,6 +406,10 @@ pub fn deserializar_evento_categoria(datos: &str) -> Result<CategoriaCreada, Err
         id_categoria: texto_alternativo(&valor, "id_categoria", "id")?,
         nombre: texto(&valor, "nombre")?,
         tipo,
+        id_padre: valor
+            .get("id_padre")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     })
 }
 
@@ -726,10 +740,27 @@ mod pruebas {
             id_categoria: "cat-1".to_string(),
             nombre: "Mascotas".to_string(),
             tipo: TipoMovimiento::Gasto,
+            id_padre: None,
         };
         let json_cat = serializar_categoria(&cat);
         assert_eq!(deserializar_evento_categoria(&json_cat).unwrap(), cat);
         assert_eq!(deserializar_categoria(&json_cat).unwrap().id, "cat-1");
+        // Una categoría de primer nivel no escribe la clave `id_padre`.
+        assert!(!json_cat.contains("id_padre"));
+
+        // Una subcategoría hace ida y vuelta con su padre.
+        let sub = CategoriaCreada {
+            id_categoria: "cat-2".to_string(),
+            nombre: "Mercado".to_string(),
+            tipo: TipoMovimiento::Gasto,
+            id_padre: Some("gasto:alimentacion".to_string()),
+        };
+        let json_sub = serializar_categoria(&sub);
+        assert_eq!(deserializar_evento_categoria(&json_sub).unwrap(), sub);
+        assert_eq!(
+            deserializar_categoria(&json_sub).unwrap().id_padre.as_deref(),
+            Some("gasto:alimentacion")
+        );
     }
 
     #[test]

@@ -487,7 +487,7 @@ impl CasosDeUso {
         match tipo_res {
             Ok(tipo) => {
                 let (mut cat, mut ev) =
-                    crear_categoria(String::new(), &entrada.nombre, tipo, &estado.categorias)
+                    crear_categoria(String::new(), &entrada.nombre, tipo, None, &estado.categorias)
                         .map_err(|errs| ErrorAplicacion::Validacion(convertir_errores(errs)))?;
 
                 let id_cat = self.ids.nuevo_id();
@@ -1038,6 +1038,7 @@ impl CasosDeUso {
                             nombre: ev.nombre,
                             tipo,
                             de_fabrica: ev.es_fabrica,
+                            id_padre: ev.id_padre.map(|p| id_categoria_canonico(&p)),
                         });
                     }
                 }
