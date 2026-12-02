@@ -552,3 +552,35 @@ mod pruebas_comandos_limites {
         assert!(bloquear(&c).listar_limites().unwrap().is_empty());
     }
 }
+
+#[cfg(test)]
+mod pruebas_hermanas_duplicadas_dto {
+    use super::*;
+    use aplicacion::EventoRegistrado;
+
+    #[test]
+    fn dto_marca_nombre_repetido_cuando_dos_hermanas_comparten_nombre_tras_sync() {
+        let c = Mutex::new(crate::crear_casos_de_uso());
+        let eventos = vec![
+            EventoRegistrado {
+                id: "ev-cat-1".into(),
+                tipo: "CategoriaCreada".into(),
+                momento_registro: "2026-11-24T10:00:00Z".into(),
+                dispositivo_origen: "laptop".into(),
+                datos: r#"{"id":"sub-a","id_categoria":"sub-a","nombre":"Café","tipo":"egreso","es_fabrica":false,"id_padre":"gasto:alimentacion"}"#.into(),
+            },
+            EventoRegistrado {
+                id: "ev-cat-2".into(),
+                tipo: "CategoriaCreada".into(),
+                momento_registro: "2026-11-24T10:01:00Z".into(),
+                dispositivo_origen: "telefono".into(),
+                datos: r#"{"id":"sub-b","id_categoria":"sub-b","nombre":"cafe","tipo":"egreso","es_fabrica":false,"id_padre":"gasto:alimentacion"}"#.into(),
+            },
+        ];
+        bloquear(&c).fusionar_eventos(&eventos).unwrap();
+
+        let lista = categorias(&c).unwrap_or_else(|_| panic!("categorias debía salir bien"));
+        let repetidas: Vec<_> = lista.iter().filter(|x| x.nombre_repetido).collect();
+        assert_eq!(repetidas.len(), 2);
+    }
+}
