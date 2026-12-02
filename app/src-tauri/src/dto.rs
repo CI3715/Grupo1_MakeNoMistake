@@ -75,7 +75,7 @@ impl ErroresDto {
 //   rechace con un mensaje por campo y no con un error técnico.
 
 /// Categoría de gasto o de ingreso. `tipo`: "gasto" o "ingreso".
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct CategoriaDto {
     pub id: String,
     pub nombre: String,
@@ -83,8 +83,12 @@ pub struct CategoriaDto {
     pub de_fabrica: bool,
     /// Id de la categoría padre; `null` si es de primer nivel.
     pub id_padre: Option<String>,
+    /// Alias de `id_padre` esperado por el árbol de categorías del frontend.
+    pub padre_id: Option<String>,
     /// `true` si está archivada (ella o su padre): no se ofrece para movimientos nuevos.
     pub archivada: bool,
+    /// `true` si existe otra categoría hermana con el mismo nombre normalizado (tras sincronizar).
+    pub nombre_repetido: bool,
 }
 
 /// Datos para crear una categoría propia. `tipo`: "gasto" o "ingreso".
@@ -96,8 +100,24 @@ pub struct NuevaCategoriaDto {
     #[serde(default)]
     pub tipo: String,
     /// Id de la categoría padre para crear una subcategoría; ausente o `null` para una de primer nivel.
-    #[serde(default)]
+    #[serde(default, alias = "padre_id")]
     pub id_padre: Option<String>,
+}
+
+/// Datos para renombrar una categoría o subcategoría.
+#[derive(Deserialize)]
+pub struct RenombrarCategoriaDto {
+    #[serde(default, alias = "id")]
+    pub categoria_id: String,
+    #[serde(default)]
+    pub nombre: String,
+}
+
+/// Identificador de categoría recibido desde comandos del árbol.
+#[derive(Deserialize)]
+pub struct IdCategoriaDto {
+    #[serde(default, alias = "id")]
+    pub categoria_id: String,
 }
 
 /// Límite de gasto mensual vigente para una categoría o subcategoría.
@@ -292,8 +312,10 @@ impl From<aplicacion::CategoriaListada> for CategoriaDto {
             nombre: c.nombre,
             tipo: c.tipo,
             de_fabrica: c.de_fabrica,
+            padre_id: c.id_padre.clone(),
             id_padre: c.id_padre,
             archivada: c.archivada,
+            nombre_repetido: false,
         }
     }
 }
@@ -744,15 +766,27 @@ mod tests {
             tipo: "gasto".into(),
             de_fabrica: true,
             id_padre: None,
+            padre_id: None,
             archivada: false,
+            nombre_repetido: false,
         };
         let v = serde_json::to_value(c).unwrap();
         assert_eq!(
             claves(&v),
-            vec!["archivada", "de_fabrica", "id", "id_padre", "nombre", "tipo"]
+            vec![
+                "archivada",
+                "de_fabrica",
+                "id",
+                "id_padre",
+                "nombre",
+                "nombre_repetido",
+                "padre_id",
+                "tipo"
+            ]
         );
-        // `id_padre` viaja siempre: `null` en las de primer nivel.
+        // `id_padre` y `padre_id` viajan siempre: `null` en las de primer nivel.
         assert!(v["id_padre"].is_null());
+        assert!(v["padre_id"].is_null());
         assert_eq!(v["archivada"], json!(false));
     }
 
@@ -764,10 +798,13 @@ mod tests {
             tipo: "gasto".into(),
             de_fabrica: false,
             id_padre: Some("gasto:alimentacion".into()),
+            padre_id: Some("gasto:alimentacion".into()),
             archivada: true,
+            nombre_repetido: false,
         };
         let v = serde_json::to_value(c).unwrap();
         assert_eq!(v["id_padre"], json!("gasto:alimentacion"));
+        assert_eq!(v["padre_id"], json!("gasto:alimentacion"));
         assert_eq!(v["archivada"], json!(true));
     }
 

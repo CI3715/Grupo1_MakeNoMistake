@@ -11,7 +11,7 @@ python3 herramientas/reconstruir_saldos.py mi-copia.txt --json   # JSON
 
 ## Qué contiene y qué no
 
-- **Contiene** todos los eventos de tu libro: cuentas, categorías, movimientos, correcciones, partes de gastos de grupo, monedas propias, tasas y moneda base. El libro es la fuente de verdad: los saldos no se guardan, se calculan con los eventos.
+- **Contiene** todos los eventos de tu libro: cuentas, categorías y subcategorías (creación, renombrado, archivado y eliminación), límites de presupuesto, movimientos, correcciones, partes de gastos de grupo, monedas propias, tasas y moneda base. El libro es la fuente de verdad: los saldos no se guardan, se calculan con los eventos.
 - **No contiene** la frase de paso, tokens, contraseñas ni credenciales de Git (RF-INT-05), ni tu sesión del servidor.
 
 ## Estructura general
@@ -132,7 +132,36 @@ Tu parte de un gasto de grupo, aplicada a una de tus cuentas. **Resta** del sald
 
 ### `CategoriaCreada`
 
-`id` / `id_categoria`, `nombre`, `tipo` (`ingreso` o `egreso`; en bases antiguas, `gasto`) y `es_fabrica` (`true` para las de fábrica). No cambia saldos.
+`id` / `id_categoria`, `nombre`, `tipo` (`ingreso` o `egreso`; en bases antiguas, `gasto`), `es_fabrica` (`true` para las de fábrica) e `id_padre` (opcional: identificador de la categoría padre cuando es una subcategoría de segundo nivel; ausente o `null` en las de primer nivel). Una subcategoría hereda el `tipo` de su padre. Si dos dispositivos crean sin conexión subcategorías hermanas con el mismo nombre, ambas se conservan con distinto `id`. No cambia saldos.
+
+### `CategoriaRenombrada`
+
+`id_categoria` y `nombre` (el nuevo nombre de la categoría o subcategoría). Conserva el identificador y todas las referencias en movimientos y presupuestos existentes. No cambia saldos.
+
+### `CategoriaArchivada`
+
+`id_categoria`: la categoría (y sus subcategorías) deja de ofrecerse al registrar movimientos nuevos, pero conserva sus movimientos históricos. No cambia saldos.
+
+### `CategoriaEliminada`
+
+`id_categoria`: elimina una categoría propia que nunca tuvo movimientos ni límites de presupuesto. No cambia saldos.
+
+### `LimiteDefinido`
+
+Define o actualiza el límite mensual de gasto de una categoría o subcategoría de gasto:
+
+| Campo | Significado |
+|---|---|
+| `id_categoria` | Identificador de la categoría o subcategoría de gasto. |
+| `monto` | Monto positivo en la moneda base, como texto decimal (`"60000.00"`). |
+| `umbral` | Porcentaje entero de aviso (`1` a `99`, por defecto `80`). |
+| `desde` | Mes `AAAA-MM` desde el cual rige el límite; los meses anteriores conservan el que tenían. |
+
+No cambia saldos.
+
+### `LimiteQuitado`
+
+`id_categoria` y `desde` (`AAAA-MM`): quita el límite de gasto desde ese mes en adelante; los meses anteriores conservan su historial. No cambia saldos.
 
 ### `MonedaCreada`
 

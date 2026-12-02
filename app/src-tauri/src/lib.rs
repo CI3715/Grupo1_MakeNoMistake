@@ -95,6 +95,7 @@ pub fn run() {
             movimientos::corregir_movimiento,
             movimientos::previsualizar_movimiento,
             movimientos::listar_categorias,
+            movimientos::listar_arbol_categorias,
             movimientos::crear_categoria,
             movimientos::renombrar_categoria,
             movimientos::archivar_categoria,

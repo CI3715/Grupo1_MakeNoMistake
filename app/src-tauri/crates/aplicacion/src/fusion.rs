@@ -13,6 +13,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::codec;
+use crate::proyector::{
+    TIPO_CATEGORIA_ARCHIVADA, TIPO_CATEGORIA_CREADA, TIPO_CATEGORIA_ELIMINADA,
+    TIPO_CATEGORIA_RENOMBRADA, TIPO_LIMITE_DEFINIDO, TIPO_LIMITE_QUITADO,
+};
 use crate::puertos::EventoRegistrado;
 
 /// Motivo por el que un evento entrante no se incorporó al libro.
@@ -22,6 +27,8 @@ pub enum MotivoRechazo {
     IdVacio,
     /// El identificador ya existía pero el tipo o la carga son distintos.
     ContenidoDistinto { id: String },
+    /// La carga del evento no cumple el formato esperado para su tipo.
+    EventoInvalido { id: String, detalle: String },
 }
 
 impl MotivoRechazo {
@@ -32,7 +39,34 @@ impl MotivoRechazo {
             MotivoRechazo::ContenidoDistinto { id } => {
                 format!("El evento {id} ya existía con un contenido distinto.")
             }
+            MotivoRechazo::EventoInvalido { id, detalle } => {
+                format!("El evento {id} tiene datos inválidos: {detalle}")
+            }
         }
+    }
+}
+
+fn validar_carga_evento(evento: &EventoRegistrado) -> Result<(), String> {
+    match evento.tipo.as_str() {
+        TIPO_CATEGORIA_CREADA => codec::deserializar_categoria(&evento.datos)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        TIPO_CATEGORIA_RENOMBRADA => codec::deserializar_categoria_renombrada(&evento.datos)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        TIPO_CATEGORIA_ARCHIVADA => codec::deserializar_categoria_archivada(&evento.datos)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        TIPO_CATEGORIA_ELIMINADA => codec::deserializar_categoria_eliminada(&evento.datos)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        TIPO_LIMITE_DEFINIDO => codec::deserializar_limite_definido(&evento.datos)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        TIPO_LIMITE_QUITADO => codec::deserializar_limite_quitado(&evento.datos)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        _ => Ok(()),
     }
 }
 
@@ -128,6 +162,16 @@ pub fn fusionar(locales: &[EventoRegistrado], entrantes: &[EventoRegistrado]) ->
                 });
             }
             None => {
+                if let Err(detalle) = validar_carga_evento(entrante) {
+                    informe.rechazados.push(EventoRechazado {
+                        evento: entrante.clone(),
+                        motivo: MotivoRechazo::EventoInvalido {
+                            id: entrante.id.clone(),
+                            detalle,
+                        },
+                    });
+                    continue;
+                }
                 por_id.insert(entrante.id.as_str(), entrante);
                 informe.nuevos.push(entrante.clone());
             }

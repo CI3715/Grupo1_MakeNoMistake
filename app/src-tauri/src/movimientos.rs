@@ -44,11 +44,51 @@ fn previsualizar(
         .map_err(ErroresDto::from)
 }
 
+fn marcar_hermanas_repetidas(lista: Vec<CategoriaDto>) -> Vec<CategoriaDto> {
+    let claves: Vec<(String, Option<String>, String)> = lista
+        .iter()
+        .map(|c| {
+            (
+                c.tipo.clone(),
+                c.id_padre.clone(),
+                dominio::normalizar_nombre(&c.nombre),
+            )
+        })
+        .collect();
+    lista
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut c)| {
+            c.nombre_repetido = claves
+                .iter()
+                .enumerate()
+                .any(|(j, k)| i != j && *k == claves[i]);
+            c
+        })
+        .collect()
+}
+
 fn categorias(casos: &Mutex<CasosDeUso>) -> Result<Vec<CategoriaDto>, ErroresDto> {
     bloquear(casos)
         .listar_categorias()
-        .map(|lista| lista.into_iter().map(CategoriaDto::from).collect())
+        .map(|lista| marcar_hermanas_repetidas(lista.into_iter().map(CategoriaDto::from).collect()))
         .map_err(ErroresDto::from)
+}
+
+fn buscar_categoria_dto(
+    casos: &Mutex<CasosDeUso>,
+    id: &str,
+) -> Result<CategoriaDto, ErroresDto> {
+    let lista = categorias(casos)?;
+    lista
+        .into_iter()
+        .find(|c| c.id == id)
+        .ok_or_else(|| ErroresDto {
+            errores: vec![crate::dto::ErrorCampo {
+                campo: Some("categoria".to_string()),
+                mensaje: "La categoría no existe".to_string(),
+            }],
+        })
 }
 
 fn crear_cat(
@@ -105,6 +145,14 @@ pub fn listar_categorias(
     categorias(&estado)
 }
 
+/// Lista el árbol completo de categorías y subcategorías (incluidas las archivadas).
+#[tauri::command]
+pub fn listar_arbol_categorias(
+    estado: State<'_, EstadoCasosDeUso>,
+) -> Result<Vec<CategoriaDto>, ErroresDto> {
+    categorias(&estado)
+}
+
 /// Crea una categoría propia.
 #[tauri::command]
 pub fn crear_categoria(
@@ -114,39 +162,41 @@ pub fn crear_categoria(
     crear_cat(&estado, datos)
 }
 
-/// Renombra una categoría o subcategoría. Se invoca con `invoke('renombrar_categoria', { id, nombre })`.
+/// Renombra una categoría o subcategoría y devuelve el nodo actualizado.
 #[tauri::command]
 pub fn renombrar_categoria(
     estado: State<'_, EstadoCasosDeUso>,
-    id: String,
-    nombre: String,
-) -> Result<(), ErroresDto> {
+    datos: crate::dto::RenombrarCategoriaDto,
+) -> Result<CategoriaDto, ErroresDto> {
+    let id = datos.categoria_id.trim().to_string();
     bloquear(&estado)
-        .renombrar_categoria(&id, &nombre)
-        .map_err(ErroresDto::from)
+        .renombrar_categoria(&id, &datos.nombre)
+        .map_err(ErroresDto::from)?;
+    buscar_categoria_dto(&estado, &id)
 }
 
-/// Archiva una categoría (y sus subcategorías): deja de ofrecerse para movimientos nuevos.
-/// Se invoca con `invoke('archivar_categoria', { id })`.
+/// Archiva una categoría (y sus subcategorías) y devuelve el nodo actualizado.
 #[tauri::command]
 pub fn archivar_categoria(
     estado: State<'_, EstadoCasosDeUso>,
-    id: String,
-) -> Result<(), ErroresDto> {
+    datos: crate::dto::IdCategoriaDto,
+) -> Result<CategoriaDto, ErroresDto> {
+    let id = datos.categoria_id.trim().to_string();
     bloquear(&estado)
         .archivar_categoria(&id)
-        .map_err(ErroresDto::from)
+        .map_err(ErroresDto::from)?;
+    buscar_categoria_dto(&estado, &id)
 }
 
 /// Elimina una categoría que nunca tuvo movimientos ni presupuesto; si los tuvo, se rechaza
-/// y el mensaje ofrece archivarla. Se invoca con `invoke('eliminar_categoria', { id })`.
+/// y el mensaje ofrece archivarla.
 #[tauri::command]
 pub fn eliminar_categoria(
     estado: State<'_, EstadoCasosDeUso>,
-    id: String,
+    datos: crate::dto::IdCategoriaDto,
 ) -> Result<(), ErroresDto> {
     bloquear(&estado)
-        .eliminar_categoria(&id)
+        .eliminar_categoria(&datos.categoria_id)
         .map_err(ErroresDto::from)
 }
 
