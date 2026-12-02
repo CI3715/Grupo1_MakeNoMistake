@@ -9,6 +9,9 @@ import type {
   ResumenImportacionDto,
 } from '../types/copia';
 import * as simulacion from './simulacionIntercambio';
+import * as simulacionCategorias from './simulacionCategorias';
+import { SIMULAR_CATEGORIAS } from './comandosCategorias';
+import type { AvisoPresupuestoDto } from './comandosCategorias';
 
 /*
  * Capa de comandos: es el único lugar del frontend que conoce los nombres de los
@@ -96,6 +99,10 @@ export interface CategoriaDto {
   nombre: string;
   tipo: string;
   de_fabrica: boolean;
+  /** Entrega 9: null o ausente en las de primer nivel; el id de la categoría en una subcategoría. */
+  padre_id?: string | null;
+  /** Entrega 9: `listar_categorias` solo entrega las que se pueden elegir (no archivadas). */
+  archivada?: boolean;
 }
 
 export interface MovimientoDto {
@@ -116,6 +123,8 @@ export interface MovimientoDto {
   monto_correcto: string | null;
   /** true si viene de un gasto de grupo: no se corrige desde el libro */
   gasto_de_grupo: boolean;
+  /** Entrega 9: avisos de presupuesto del gasto recién registrado (RF-PRE-03). Ausente si no hay. */
+  avisos?: AvisoPresupuestoDto[];
 }
 
 export interface ComposicionDto {
@@ -150,6 +159,8 @@ export interface NuevaCategoriaPayload {
   nombre: string;
   /** "gasto" | "ingreso" */
   tipo: string;
+  /** Entrega 9: id de la categoría que contendrá a la nueva subcategoría. */
+  padre_id?: string | null;
 }
 
 export interface NuevoMovimientoPayload {
@@ -255,17 +266,23 @@ export async function detalleCuentaCommand(cuentaId: string): Promise<DetalleCue
 }
 
 export async function listarCategoriasCommand(): Promise<CategoriaDto[]> {
+  if (SIMULAR_CATEGORIAS) return await simulacionCategorias.listarActivas();
   return await invoke<CategoriaDto[]>('listar_categorias');
 }
 
 export async function crearCategoriaCommand(datos: NuevaCategoriaPayload): Promise<CategoriaDto> {
+  if (SIMULAR_CATEGORIAS) {
+    return await simulacionCategorias.crear({ ...datos, padre_id: datos.padre_id ?? null });
+  }
   return await invoke<CategoriaDto>('crear_categoria', { datos });
 }
 
 export async function registrarMovimientoCommand(
   datos: NuevoMovimientoPayload
 ): Promise<MovimientoDto> {
-  return await invoke<MovimientoDto>('registrar_movimiento', { datos });
+  const real = () => invoke<MovimientoDto>('registrar_movimiento', { datos });
+  if (SIMULAR_CATEGORIAS) return await simulacionCategorias.registrarMovimiento(datos, real);
+  return await real();
 }
 
 export async function previsualizarMovimientoCommand(
@@ -753,3 +770,6 @@ export async function sincronizarLibroCommand(): Promise<InformeSincronizacionLi
   if (SIMULAR_INTERCAMBIO) return await simulacion.sincronizarLibro();
   return await invoke<InformeSincronizacionLibroDto>('sincronizar_libro');
 }
+
+// Categorías, subcategorías y sugerencia (Entrega 9): los comandos viven en su propio archivo.
+export * from './comandosCategorias';

@@ -9,6 +9,7 @@ import {
   IconoDetalleCuenta,
   IconoIntercambio,
   IconoPatrimonio,
+  IconoCategorias,
   IconoAmigos,
   IconoGrupos,
   IconoCopiaSeguridad,
@@ -90,6 +91,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <IconoPatrimonio className="w-4 h-4 shrink-0" />
             <span>Patrimonio</span>
+          </button>
+
+          <button
+            onClick={() => setPantallaActual('categorias')}
+            aria-current={pantallaActual === 'categorias' ? 'page' : undefined}
+            className={`flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl font-medium text-sm transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
+              pantallaActual === 'categorias'
+                ? 'bg-[#9333EA] text-white shadow-md shadow-purple-900/50'
+                : 'hover:bg-white/10 text-purple-200'
+            }`}
+          >
+            <IconoCategorias className="w-4 h-4 shrink-0" />
+            <span>Categorías</span>
           </button>
 
           <button
