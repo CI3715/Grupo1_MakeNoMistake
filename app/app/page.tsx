@@ -5,6 +5,7 @@ import { Sidebar } from './components/Sidebar';
 import { PantallaCuentas } from './components/PantallaCuentas';
 import { PantallaTasas } from './components/PantallaTasas';
 import { PantallaPatrimonio } from './components/PantallaPatrimonio';
+import { PantallaCategorias } from './components/categorias/PantallaCategorias';
 import { PantallaSesion } from './components/sesion/PantallaSesion';
 import { PantallaSocial } from './components/social/PantallaSocial';
 import { PantallaCopiaSeguridad } from './components/copia/PantallaCopiaSeguridad';
@@ -84,6 +85,9 @@ export default function Home() {
             {pantallaActual === 'tasas' && <PantallaTasas modoOscuro={modoOscuro} />}
             {pantallaActual === 'patrimonio' && (
               <PantallaPatrimonio modoOscuro={modoOscuro} versionDatos={sincronizacion.versionDatos} />
+            )}
+            {pantallaActual === 'categorias' && (
+              <PantallaCategorias modoOscuro={modoOscuro} versionDatos={sincronizacion.versionDatos} />
             )}
             {(pantallaActual === 'amigos' || pantallaActual === 'grupos') && (
               <PantallaSocial

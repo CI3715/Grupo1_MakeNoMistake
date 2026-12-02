@@ -24,7 +24,11 @@ import {
   NuevoMovimientoPayload,
 } from '../utils/tauriCommands';
 import { fechaHoyLocal, formatearMontoTexto, normalizarDecimal } from '../utils/formato';
-import { ordenarOtrosAlFinal } from '../utils/categorias';
+import { primeraCategoriaDe } from '../utils/categoriasArbol';
+import { useCategoriaDelMovimiento } from '../utils/useCategoriaDelMovimiento';
+import type { AvisoPresupuestoDto } from '../utils/comandosCategorias';
+import { SelectorCategoria } from './categorias/SelectorCategoria';
+import { AvisosPresupuesto } from './categorias/AvisosPresupuesto';
 import { Movimiento } from '../types/cuentas';
 import { DialogoAdvertencia } from './DialogoAdvertencia';
 import { DialogoCorregir } from './DialogoCorregir';
@@ -97,8 +101,12 @@ export function PantallaCuentas({
   const [tipoMov, setTipoMov] = useState<'gasto' | 'ingreso'>('gasto');
   const [montoMov, setMontoMov] = useState('');
   const [fechaMov, setFechaMov] = useState(fechaHoyLocal);
-  const [catMovId, setCatMovId] = useState('');
   const [notaMov, setNotaMov] = useState('');
+  // Categoría del movimiento con la sugerencia automática (Entrega 9): solo rellena el campo,
+  // nada se registra hasta pulsar «Guardar».
+  const cat = useCategoriaDelMovimiento(tipoMov, notaMov, primeraCategoriaDe(categorias, 'ingreso'));
+  // Avisos de presupuesto del último gasto (Entrega 9): los calcula el núcleo, aquí solo se muestran.
+  const [avisosPresupuesto, setAvisosPresupuesto] = useState<AvisoPresupuestoDto[]>([]);
 
   const [movimientoAEditar, setMovimientoAEditar] = useState<Movimiento | null>(null);
   const [mostrarAdvertencia, setMostrarAdvertencia] = useState(false);
@@ -171,8 +179,7 @@ export function PantallaCuentas({
     setFechaMov(fechaHoyLocal());
     setErroresMov({});
 
-    const catsFiltradas = ordenarOtrosAlFinal(categorias.filter((c) => c.tipo === tipo));
-    setCatMovId(catsFiltradas.length > 0 ? catsFiltradas[0].id : '');
+    cat.reiniciar();
 
     setMostrarModalMovimiento(true);
   };
@@ -204,7 +211,7 @@ export function PantallaCuentas({
       tipo: tipoMov,
       monto: normalizarDecimal(montoMov),
       fecha: fechaMov,
-      categoria_id: catMovId,
+      categoria_id: cat.categoriaId,
       nota: notaMov.trim(),
     };
 
@@ -222,7 +229,11 @@ export function PantallaCuentas({
     }
 
     try {
-      await registrarMovimientoCommand(datos);
+      const registrado = await registrarMovimientoCommand(datos);
+      if (registrado.avisos && registrado.avisos.length > 0) {
+        const nuevos = registrado.avisos;
+        setAvisosPresupuesto((previos) => [...previos, ...nuevos]);
+      }
 
       setMontoMov('');
       setNotaMov('');
@@ -267,7 +278,7 @@ export function PantallaCuentas({
       const creada = await crearCategoriaCommand({ nombre, tipo });
       await recargarCuentas();
       setTipoMov(creada.tipo === 'ingreso' ? 'ingreso' : 'gasto');
-      setCatMovId(creada.id);
+      cat.elegir(creada.id);
       return true;
     } catch (err) {
       const mapa: Record<string, string> = {};
@@ -286,7 +297,6 @@ export function PantallaCuentas({
   const movimientosAdaptados: Movimiento[] = (detalleCuenta?.movimientos ?? []).map((m) =>
     adaptarMovimiento(m, monedaCuentaReal)
   );
-  const categoriasFiltradasModal = ordenarOtrosAlFinal(categorias.filter((c) => c.tipo === tipoMov));
   const otrosErroresMov = Object.entries(erroresMov)
     .filter(([campo]) => !CAMPOS_MOVIMIENTO.includes(campo))
     .map(([, mensaje]) => mensaje);
@@ -506,6 +516,12 @@ export function PantallaCuentas({
         </div>
       )}
 
+      <AvisosPresupuesto
+        avisos={avisosPresupuesto}
+        modoOscuro={modoOscuro}
+        onCerrar={(i) => setAvisosPresupuesto((prev) => prev.filter((_, j) => j !== i))}
+      />
+
       <DialogoAdvertencia
         modoOscuro={modoOscuro}
         visible={mostrarAdvertencia}
@@ -561,8 +577,7 @@ export function PantallaCuentas({
                     checked={tipoMov === 'gasto'}
                     onChange={() => {
                       setTipoMov('gasto');
-                      const cats = ordenarOtrosAlFinal(categorias.filter((c) => c.tipo === 'gasto'));
-                      setCatMovId(cats.length > 0 ? cats[0].id : '');
+                      cat.reiniciar();
                     }}
                     className="accent-[#9333EA]"
                   />
@@ -575,8 +590,7 @@ export function PantallaCuentas({
                     checked={tipoMov === 'ingreso'}
                     onChange={() => {
                       setTipoMov('ingreso');
-                      const cats = ordenarOtrosAlFinal(categorias.filter((c) => c.tipo === 'ingreso'));
-                      setCatMovId(cats.length > 0 ? cats[0].id : '');
+                      cat.reiniciar();
                     }}
                     className="accent-[#9333EA]"
                   />
@@ -610,30 +624,6 @@ export function PantallaCuentas({
               </div>
 
               <div>
-                <label className={`block text-xs font-semibold mb-1 ${textMuted}`}>Categoría</label>
-                <select
-                  value={catMovId}
-                  onChange={(e) => setCatMovId(e.target.value)}
-                  style={estiloInput}
-                  className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none cursor-pointer"
-                >
-                  {categoriasFiltradasModal.length === 0 ? (
-                    <option value="">No hay categorías disponibles...</option>
-                  ) : (
-                    <option value="">Seleccione categoría...</option>
-                  )}
-                  {categoriasFiltradasModal.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre}
-                    </option>
-                  ))}
-                </select>
-                {erroresMov.categoria && (
-                  <p className="text-rose-400 text-[11px] font-medium mt-1">{erroresMov.categoria}</p>
-                )}
-              </div>
-
-              <div>
                 <label className={`block text-xs font-semibold mb-1 ${textMuted}`}>Nota (opcional)</label>
                 <input
                   type="text"
@@ -644,6 +634,17 @@ export function PantallaCuentas({
                   className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
                 />
               </div>
+
+              <SelectorCategoria
+                id="mov-categoria"
+                modoOscuro={modoOscuro}
+                categorias={categorias}
+                tipo={tipoMov}
+                valor={cat.categoriaId}
+                onCambio={cat.elegir}
+                sugerencia={cat.sugerencia}
+                error={erroresMov.categoria}
+              />
 
               <div className="flex gap-3 justify-end pt-2">
                 <button

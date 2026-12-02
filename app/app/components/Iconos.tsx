@@ -614,3 +614,26 @@ export const IconoSincronizacion: React.FC<IconoProps> = ({
     <polyline points="20 20 20 15.5 15.5 15.5" />
   </svg>
 );
+
+export const IconoCategorias: React.FC<IconoProps> = ({
+  className = 'w-4 h-4',
+  size,
+  strokeWidth = 1.75,
+  'aria-hidden': ariaHidden = true,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden={ariaHidden}
+  >
+    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+    <line x1="7" y1="7" x2="7.01" y2="7" />
+  </svg>
+);
