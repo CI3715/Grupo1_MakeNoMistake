@@ -150,6 +150,43 @@ pub fn eliminar_categoria(
         .map_err(ErroresDto::from)
 }
 
+/// Define o actualiza el límite mensual de gasto de una categoría o subcategoría.
+/// Se invoca con `invoke('definir_limite', { datos })`.
+#[tauri::command]
+pub fn definir_limite(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: crate::dto::NuevoLimiteDto,
+) -> Result<crate::dto::LimiteDto, ErroresDto> {
+    bloquear(&estado)
+        .definir_limite(datos.into())
+        .map(crate::dto::LimiteDto::from)
+        .map_err(ErroresDto::from)
+}
+
+/// Quita el límite mensual de gasto de una categoría desde el mes en curso.
+/// Se invoca con `invoke('quitar_limite', { id_categoria })`.
+#[tauri::command(rename_all = "snake_case")]
+pub fn quitar_limite(
+    estado: State<'_, EstadoCasosDeUso>,
+    id_categoria: String,
+) -> Result<(), ErroresDto> {
+    bloquear(&estado)
+        .quitar_limite(&id_categoria)
+        .map_err(ErroresDto::from)
+}
+
+/// Lista los límites de gasto mensuales vigentes en el mes en curso.
+/// Se invoca con `invoke('listar_limites')`.
+#[tauri::command]
+pub fn listar_limites(
+    estado: State<'_, EstadoCasosDeUso>,
+) -> Result<Vec<crate::dto::LimiteDto>, ErroresDto> {
+    bloquear(&estado)
+        .listar_limites()
+        .map(|lista| lista.into_iter().map(crate::dto::LimiteDto::from).collect())
+        .map_err(ErroresDto::from)
+}
+
 /// Detalle de una cuenta: saldo, composición y movimientos. Se invoca con
 /// `invoke('detalle_cuenta', { cuenta_id })`, en snake_case como el resto.
 #[tauri::command(rename_all = "snake_case")]
@@ -411,5 +448,57 @@ mod tests {
             ));
             assert_eq!(campos(&e), vec![Some("monto")], "monto {monto}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_comandos_limites {
+    use super::*;
+    use crate::dto::{LimiteDto, NuevoLimiteDto};
+
+    fn casos_limites() -> Mutex<CasosDeUso> {
+        Mutex::new(crate::crear_casos_de_uso())
+    }
+
+    #[test]
+    fn comandos_definir_listar_y_quitar_limite_funcionan() {
+        let c = casos_limites();
+        let inicial: Vec<LimiteDto> = bloquear(&c)
+            .listar_limites()
+            .unwrap()
+            .into_iter()
+            .map(LimiteDto::from)
+            .collect();
+        assert!(inicial.is_empty());
+
+        let creado: LimiteDto = bloquear(&c)
+            .definir_limite(
+                NuevoLimiteDto {
+                    id_categoria: "gasto:alimentacion".into(),
+                    monto: "500.00".into(),
+                    umbral: None,
+                }
+                .into(),
+            )
+            .map(LimiteDto::from)
+            .unwrap();
+        assert_eq!(creado.umbral, 80);
+        assert_eq!(creado.monto, "500.00");
+
+        let err = bloquear(&c)
+            .definir_limite(
+                NuevoLimiteDto {
+                    id_categoria: "ingreso:salario".into(),
+                    monto: "500.00".into(),
+                    umbral: Some(80),
+                }
+                .into(),
+            )
+            .map_err(ErroresDto::from)
+            .unwrap_err();
+        assert_eq!(err.errores[0].campo.as_deref(), Some("categoria"));
+
+        bloquear(&c).quitar_limite("gasto:alimentacion").unwrap();
+        assert!(bloquear(&c).listar_limites().unwrap().is_empty());
     }
 }

@@ -100,6 +100,26 @@ pub struct NuevaCategoriaDto {
     pub id_padre: Option<String>,
 }
 
+/// Límite de gasto mensual vigente para una categoría o subcategoría.
+#[derive(Serialize)]
+pub struct LimiteDto {
+    pub id_categoria: String,
+    pub monto: String,
+    pub umbral: u32,
+    pub desde: String,
+}
+
+/// Datos para definir o actualizar el límite mensual de una categoría de gasto.
+#[derive(Deserialize)]
+pub struct NuevoLimiteDto {
+    #[serde(default)]
+    pub id_categoria: String,
+    #[serde(default)]
+    pub monto: String,
+    #[serde(default)]
+    pub umbral: Option<u32>,
+}
+
 /// Datos de un gasto o un ingreso nuevo (también para previsualizarlo).
 /// `tipo`: "gasto" o "ingreso". `monto`: texto positivo ("50.00"); la moneda es
 /// siempre la de la cuenta. `fecha`: AAAA-MM-DD. `nota`: opcional ("" si no hay).
@@ -374,6 +394,27 @@ impl From<NuevaCategoriaDto> for aplicacion::NuevaCategoria {
             nombre: d.nombre,
             tipo: d.tipo,
             id_padre: d.id_padre,
+        }
+    }
+}
+
+impl From<aplicacion::LimiteListado> for LimiteDto {
+    fn from(l: aplicacion::LimiteListado) -> Self {
+        LimiteDto {
+            id_categoria: l.id_categoria,
+            monto: l.monto,
+            umbral: l.umbral,
+            desde: l.desde,
+        }
+    }
+}
+
+impl From<NuevoLimiteDto> for aplicacion::NuevoLimite {
+    fn from(d: NuevoLimiteDto) -> Self {
+        aplicacion::NuevoLimite {
+            id_categoria: d.id_categoria,
+            monto: d.monto,
+            umbral: d.umbral,
         }
     }
 }
@@ -753,6 +794,18 @@ mod tests {
         let k: NuevaCategoriaDto = serde_json::from_value(json!({"nombre": "Mascotas"})).unwrap();
         assert_eq!(k.nombre, "Mascotas");
         assert!(k.tipo.is_empty());
+    }
+
+    #[test]
+    fn limite_tiene_los_campos_acordados() {
+        let l = LimiteDto {
+            id_categoria: "gasto:alimentacion".into(),
+            monto: "60000.00".into(),
+            umbral: 80,
+            desde: "2026-11".into(),
+        };
+        let v = serde_json::to_value(l).unwrap();
+        assert_eq!(claves(&v), vec!["desde", "id_categoria", "monto", "umbral"]);
     }
 
     #[test]
