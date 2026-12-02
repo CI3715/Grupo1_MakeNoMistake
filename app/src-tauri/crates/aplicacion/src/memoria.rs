@@ -94,6 +94,34 @@ impl RepositorioEnMemoria {
             self.categorias.push(categoria);
         }
 
+        if let Some((id, nombre)) = proyector::categoria_renombrada(evento).map_err(error_repo)? {
+            let Some(c) = self.categorias.iter_mut().find(|c| c.id == id) else {
+                return Err(ErrorRepositorio(format!("la categoría {id} no existe")));
+            };
+            c.nombre = nombre;
+        }
+
+        if let Some(id) = proyector::categoria_archivada(evento).map_err(error_repo)? {
+            if !self.categorias.iter().any(|c| c.id == id) {
+                return Err(ErrorRepositorio(format!("la categoría {id} no existe")));
+            }
+            for c in self.categorias.iter_mut() {
+                if c.id == id || c.id_padre.as_deref() == Some(id.as_str()) {
+                    c.estado = "inactiva".to_string();
+                }
+            }
+        }
+
+        if let Some(id) = proyector::categoria_eliminada(evento).map_err(error_repo)? {
+            let antes = self.categorias.len();
+            self.categorias.retain(|c| c.id != id || c.es_fabrica);
+            if self.categorias.len() == antes {
+                return Err(ErrorRepositorio(format!(
+                    "la categoría {id} no existe o es de fábrica"
+                )));
+            }
+        }
+
         let mov_proyectado = match proyector::proyectar_movimiento(evento)
             .map_err(|e| ErrorRepositorio(e.to_string()))?
         {

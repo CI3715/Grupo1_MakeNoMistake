@@ -65,6 +65,10 @@ pub struct CategoriaListada {
     pub tipo: String,
     /// Indica si la categoría pertenece al catálogo predefinido del sistema.
     pub de_fabrica: bool,
+    /// Id de la categoría padre; `None` si es de primer nivel.
+    pub id_padre: Option<String>,
+    /// `true` si se archivó ella o su categoría padre: no se ofrece para movimientos nuevos.
+    pub archivada: bool,
 }
 
 /// Resumen de categoría embebido dentro de cada movimiento listado.

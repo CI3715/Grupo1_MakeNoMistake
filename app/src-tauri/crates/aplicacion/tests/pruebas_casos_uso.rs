@@ -429,6 +429,7 @@ fn categorias_y_previsualizacion_de_saldo_negativo() {
         .crear_categoria(NuevaCategoria {
             nombre: "Mascotas".to_string(),
             tipo: "gasto".to_string(),
+            id_padre: None,
         })
         .unwrap();
     assert!(!nueva.de_fabrica);
@@ -438,6 +439,7 @@ fn categorias_y_previsualizacion_de_saldo_negativo() {
     let repetida = app.crear_categoria(NuevaCategoria {
         nombre: "  mAsCoTaS ".to_string(),
         tipo: "gasto".to_string(),
+        id_padre: None,
     });
     assert!(matches!(repetida, Err(ErrorAplicacion::Validacion(_))));
 
@@ -1143,4 +1145,339 @@ fn test_entrega4_fecha_corte_patrimonio() {
         .consultar_patrimonio(Some("2026-10-24".into()))
         .unwrap_err();
     assert!(matches!(err_futura, ErrorAplicacion::Validacion(_)));
+}
+
+fn nueva_categoria_de_gasto(nombre: &str, id_padre: Option<&str>) -> NuevaCategoria {
+    NuevaCategoria {
+        nombre: nombre.to_string(),
+        tipo: "gasto".to_string(),
+        id_padre: id_padre.map(String::from),
+    }
+}
+
+/// Subcategorías: padre guardado, hermanas repetidas rechazadas, tercer nivel rechazado,
+/// renombrar y archivar (el padre archiva a sus hijas; archivar dos veces no falla).
+#[test]
+fn subcategorias_renombrar_y_archivar() {
+    let mut app = preparar_entorno();
+    let hogar = app.crear_categoria(nueva_categoria_de_gasto("Hogar", None)).unwrap();
+    let alquiler = app
+        .crear_categoria(nueva_categoria_de_gasto("Alquiler", Some(&hogar.id)))
+        .unwrap();
+    assert_eq!(alquiler.id_padre.as_deref(), Some(hogar.id.as_str()));
+
+    // Hermana repetida (sin mayúsculas ni acentos): rechazada. Mismo nombre bajo otro padre: pasa.
+    let repetida = app.crear_categoria(nueva_categoria_de_gasto("  ALQUILÉR ", Some(&hogar.id)));
+    assert!(matches!(repetida, Err(ErrorAplicacion::Validacion(_))));
+    assert!(app
+        .crear_categoria(nueva_categoria_de_gasto("Alquiler", Some("gasto:transporte")))
+        .is_ok());
+
+    // Tercer nivel: rechazado.
+    let tercer_nivel = app.crear_categoria(nueva_categoria_de_gasto("Luz", Some(&alquiler.id)));
+    assert!(matches!(tercer_nivel, Err(ErrorAplicacion::Validacion(_))));
+
+    // Renombrar.
+    app.renombrar_categoria(&alquiler.id, "Renta").unwrap();
+    let lista = app.listar_categorias().unwrap();
+    assert_eq!(lista.iter().find(|c| c.id == alquiler.id).unwrap().nombre, "Renta");
+
+    // Archivar el padre archiva a sus hijas; repetir la orden no falla.
+    app.archivar_categoria(&hogar.id).unwrap();
+    app.archivar_categoria(&hogar.id).unwrap();
+    let lista = app.listar_categorias().unwrap();
+    assert!(lista.iter().find(|c| c.id == hogar.id).unwrap().archivada);
+    assert!(lista.iter().find(|c| c.id == alquiler.id).unwrap().archivada);
+    assert!(!lista.iter().find(|c| c.id == "gasto:transporte").unwrap().archivada);
+}
+
+/// Eliminar: una categoría sin uso se elimina; las de fábrica y las inexistentes se rechazan.
+#[test]
+fn eliminar_categoria_sin_uso_y_rechazos() {
+    let mut app = preparar_entorno();
+    let delivery = app
+        .crear_categoria(nueva_categoria_de_gasto("Delivery", Some("gasto:alimentacion")))
+        .unwrap();
+    app.eliminar_categoria(&delivery.id).unwrap();
+    assert!(!app.listar_categorias().unwrap().iter().any(|c| c.id == delivery.id));
+
+    assert!(matches!(
+        app.eliminar_categoria("gasto:transporte"),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    assert!(matches!(
+        app.renombrar_categoria("no-existe", "Algo"),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+}
+
+fn nuevo_limite(id: &str, monto: &str, umbral: Option<u32>) -> aplicacion::NuevoLimite {
+    aplicacion::NuevoLimite {
+        id_categoria: id.to_string(),
+        monto: monto.to_string(),
+        umbral,
+    }
+}
+
+/// Límites: definir, cambiar en el mismo mes (queda uno solo), quitar y listar.
+#[test]
+fn limites_definir_cambiar_y_quitar() {
+    let mut app = preparar_entorno();
+    assert!(app.listar_limites().unwrap().is_empty());
+
+    let l = app
+        .definir_limite(nuevo_limite("gasto:alimentacion", "60000.00", None))
+        .unwrap();
+    assert_eq!(l.umbral, 80);
+    assert_eq!(l.monto, "60000.00");
+
+    app.definir_limite(nuevo_limite("gasto:alimentacion", "80000.00", Some(90)))
+        .unwrap();
+    let lista = app.listar_limites().unwrap();
+    assert_eq!(lista.len(), 1);
+    assert_eq!(lista[0].monto, "80000.00");
+    assert_eq!(lista[0].umbral, 90);
+
+    app.quitar_limite("gasto:alimentacion").unwrap();
+    assert!(app.listar_limites().unwrap().is_empty());
+    assert!(matches!(
+        app.quitar_limite("gasto:alimentacion"),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    assert_eq!(app.historial_de_limites().unwrap().len(), 3);
+}
+
+/// Límites inválidos se rechazan: monto, umbral, categoría de ingreso, inexistente y decimales.
+#[test]
+fn limites_invalidos_se_rechazan() {
+    let mut app = preparar_entorno();
+    for (id, monto, umbral) in [
+        ("gasto:alimentacion", "0", None),
+        ("gasto:alimentacion", "-5", None),
+        ("gasto:alimentacion", "abc", None),
+        ("gasto:alimentacion", "100", Some(0)),
+        ("gasto:alimentacion", "100", Some(100)),
+        ("gasto:alimentacion", "100.123", None),
+        ("ingreso:salario", "100", None),
+        ("no-existe", "100", None),
+    ] {
+        let r = app.definir_limite(nuevo_limite(id, monto, umbral));
+        assert!(
+            matches!(r, Err(ErrorAplicacion::Validacion(_))),
+            "{id} {monto} {umbral:?}"
+        );
+    }
+    assert!(app.listar_limites().unwrap().is_empty());
+}
+
+/// Una categoría que tuvo presupuesto no se elimina (ni aunque se quite el límite): se archiva.
+#[test]
+fn categoria_que_tuvo_presupuesto_no_se_elimina() {
+    let mut app = preparar_entorno();
+    let delivery = app
+        .crear_categoria(nueva_categoria_de_gasto("Delivery", Some("gasto:alimentacion")))
+        .unwrap();
+    app.definir_limite(nuevo_limite(&delivery.id, "5000.00", None))
+        .unwrap();
+    assert!(matches!(
+        app.eliminar_categoria(&delivery.id),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    app.quitar_limite(&delivery.id).unwrap();
+    assert!(matches!(
+        app.eliminar_categoria(&delivery.id),
+        Err(ErrorAplicacion::Validacion(_))
+    ));
+    app.archivar_categoria(&delivery.id).unwrap();
+}
+
+// ---------- Entrega 9 (Cristina - Tarea 4): Reglas completas de categorías ----------
+
+fn crear_cuenta_prueba(app: &mut CasosDeUso, nombre: &str, saldo: &str) -> String {
+    app.crear_cuenta(NuevaCuenta {
+        nombre: nombre.to_string(),
+        tipo: "efectivo".to_string(),
+        moneda: "USD".to_string(),
+        saldo_inicial: saldo.to_string(),
+    })
+    .unwrap()
+    .id
+}
+
+fn registrar_gasto_prueba(app: &mut CasosDeUso, cuenta_id: &str, monto: &str, categoria_id: &str) {
+    app.registrar_movimiento(NuevoMovimiento {
+        cuenta_id: cuenta_id.to_string(),
+        tipo: "gasto".to_string(),
+        monto: monto.to_string(),
+        fecha: "2026-10-19".to_string(),
+        categoria_id: categoria_id.to_string(),
+        nota: None,
+    })
+    .unwrap();
+}
+
+#[test]
+fn jerarquia_de_dos_niveles_hereda_tipo_y_rechaza_tercer_nivel() {
+    let mut app = preparar_entorno();
+
+    let sub = app
+        .crear_categoria(nueva_categoria_de_gasto(
+            "Supermercado",
+            Some("gasto:alimentacion"),
+        ))
+        .unwrap();
+    assert_eq!(sub.tipo, "gasto");
+    assert_eq!(sub.id_padre.as_deref(), Some("gasto:alimentacion"));
+
+    // Un tercer nivel se rechaza indicando el campo `padre`.
+    let tercer_nivel = app.crear_categoria(nueva_categoria_de_gasto("Orgánico", Some(&sub.id)));
+    match tercer_nivel {
+        Err(ErrorAplicacion::Validacion(errs)) => {
+            assert!(errs.iter().any(|e| e.campo.as_deref() == Some("padre")));
+        }
+        otro => panic!("debía rechazar tercer nivel, obtuvo: {otro:?}"),
+    }
+
+    // Una subcategoría con tipo distinto al de su padre se rechaza indicando `tipo`.
+    let tipo_distinto = app.crear_categoria(NuevaCategoria {
+        nombre: "Reembolso".to_string(),
+        tipo: "ingreso".to_string(),
+        id_padre: Some("gasto:alimentacion".to_string()),
+    });
+    match tipo_distinto {
+        Err(ErrorAplicacion::Validacion(errs)) => {
+            assert!(errs.iter().any(|e| e.campo.as_deref() == Some("tipo")));
+        }
+        otro => panic!("debía rechazar tipo distinto al padre, obtuvo: {otro:?}"),
+    }
+}
+
+#[test]
+fn nombres_repetidos_entre_hermanas_fallan_pero_bajo_padres_distintos_se_permiten() {
+    let mut app = preparar_entorno();
+
+    let sub_alim = app
+        .crear_categoria(nueva_categoria_de_gasto(
+            "Café y Merienda",
+            Some("gasto:alimentacion"),
+        ))
+        .unwrap();
+    assert_eq!(sub_alim.nombre, "Café y Merienda");
+
+    // Misma madre, variando mayúsculas, acentos y espacios -> rechazado en `nombre`.
+    let duplicada = app.crear_categoria(nueva_categoria_de_gasto(
+        "  cafe   y MERIENDA ",
+        Some("gasto:alimentacion"),
+    ));
+    match duplicada {
+        Err(ErrorAplicacion::Validacion(errs)) => {
+            assert!(errs.iter().any(|e| e.campo.as_deref() == Some("nombre")));
+        }
+        otro => panic!("debía rechazar hermana duplicada, obtuvo: {otro:?}"),
+    }
+
+    // Bajo otra categoría padre distinta -> permitido.
+    let sub_entret = app
+        .crear_categoria(nueva_categoria_de_gasto(
+            "Café y Merienda",
+            Some("gasto:entretenimiento"),
+        ))
+        .unwrap();
+    assert_ne!(sub_alim.id, sub_entret.id);
+    assert_eq!(sub_entret.id_padre.as_deref(), Some("gasto:entretenimiento"));
+}
+
+#[test]
+fn renombrar_categoria_conserva_referencia_en_movimientos_y_no_altera_saldos() {
+    let mut app = preparar_entorno();
+    let cuenta = crear_cuenta_prueba(&mut app, "Efectivo", "500.00");
+
+    let sub = app
+        .crear_categoria(nueva_categoria_de_gasto(
+            "Comida rápida",
+            Some("gasto:alimentacion"),
+        ))
+        .unwrap();
+
+    registrar_gasto_prueba(&mut app, &cuenta, "45.00", &sub.id);
+    let saldo_antes = app.detalle_cuenta(&cuenta).unwrap().cuenta.saldo_actual;
+
+    app.renombrar_categoria(&sub.id, "Restaurantes").unwrap();
+
+    let detalle = app.detalle_cuenta(&cuenta).unwrap();
+    assert_eq!(detalle.cuenta.saldo_actual, saldo_antes);
+    assert_eq!(detalle.movimientos[0].categoria.id, sub.id);
+    assert_eq!(detalle.movimientos[0].categoria.nombre, "Restaurantes");
+}
+
+#[test]
+fn archivar_categoria_no_altera_saldos_ni_informes() {
+    let mut app = preparar_entorno();
+    let cuenta = crear_cuenta_prueba(&mut app, "Banco", "1000.00");
+
+    let padre = app
+        .crear_categoria(nueva_categoria_de_gasto("Mascotas", None))
+        .unwrap();
+    let hija = app
+        .crear_categoria(nueva_categoria_de_gasto("Veterinario", Some(&padre.id)))
+        .unwrap();
+
+    registrar_gasto_prueba(&mut app, &cuenta, "120.00", &hija.id);
+
+    let detalle_antes = app.detalle_cuenta(&cuenta).unwrap();
+    let cuentas_antes = app.listar_cuentas().unwrap();
+
+    // Archivar el padre archiva en cascada a sus subcategorías sin tocar saldos ni subtotales.
+    app.archivar_categoria(&padre.id).unwrap();
+
+    let detalle_despues = app.detalle_cuenta(&cuenta).unwrap();
+    let cuentas_despues = app.listar_cuentas().unwrap();
+    assert_eq!(
+        detalle_despues.cuenta.saldo_actual,
+        detalle_antes.cuenta.saldo_actual
+    );
+    assert_eq!(detalle_despues.movimientos.len(), 1);
+    assert_eq!(cuentas_despues.subtotales, cuentas_antes.subtotales);
+
+    let cats = app.listar_categorias().unwrap();
+    assert!(cats.iter().find(|c| c.id == padre.id).unwrap().archivada);
+    assert!(cats.iter().find(|c| c.id == hija.id).unwrap().archivada);
+}
+
+#[test]
+fn eliminar_categoria_con_movimientos_se_rechaza_y_ofrece_archivar() {
+    let mut app = preparar_entorno();
+    let cuenta = crear_cuenta_prueba(&mut app, "Efectivo", "300.00");
+
+    let usada = app
+        .crear_categoria(nueva_categoria_de_gasto("Suscripciones", None))
+        .unwrap();
+    let sin_uso = app
+        .crear_categoria(nueva_categoria_de_gasto("Temporal", None))
+        .unwrap();
+
+    registrar_gasto_prueba(&mut app, &cuenta, "15.00", &usada.id);
+
+    // Con movimientos se rechaza y el mensaje ofrece archivar.
+    let err = app.eliminar_categoria(&usada.id).unwrap_err();
+    match err {
+        ErrorAplicacion::Validacion(errs) => {
+            assert!(
+                errs.iter().any(|e| {
+                    let m = e.mensaje.to_lowercase();
+                    m.contains("archivar") || m.contains("archív")
+                })
+            );
+        }
+        otro => panic!("debía rechazar eliminación con movimientos, obtuvo: {otro:?}"),
+    }
+
+    // Sin movimientos ni presupuesto sí se elimina.
+    app.eliminar_categoria(&sin_uso.id).unwrap();
+    assert!(
+        !app.listar_categorias()
+            .unwrap()
+            .iter()
+            .any(|c| c.id == sin_uso.id)
+    );
 }

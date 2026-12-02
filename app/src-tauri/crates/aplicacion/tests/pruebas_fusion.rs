@@ -348,3 +348,124 @@ fn importar_dos_veces_da_cero_nuevos_y_el_mismo_libro() {
     assert!(antes.cuentas.is_empty());
     assert_eq!(casos.listar_cuentas().expect("cuentas finales"), despues);
 }
+
+struct GeneradorPrefijo {
+    prefijo: &'static str,
+    contador: std::sync::atomic::AtomicUsize,
+}
+
+impl aplicacion::puertos::GeneradorIdentificadores for GeneradorPrefijo {
+    fn nuevo_id(&mut self) -> String {
+        let n = self
+            .contador
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        format!("{}-{n}", self.prefijo)
+    }
+}
+
+fn libro_dispositivo(
+    dispositivo: &str,
+    prefijo: &'static str,
+    momento: &str,
+) -> aplicacion::CasosDeUso {
+    let mut casos = aplicacion::CasosDeUso::nuevo(
+        Box::new(RepositorioEnMemoria::nuevo()),
+        Box::new(RelojFijo::nuevo(momento)),
+        Box::new(GeneradorPrefijo {
+            prefijo,
+            contador: std::sync::atomic::AtomicUsize::new(0),
+        }),
+        Box::new(DispositivoFijo::nuevo(dispositivo)),
+    );
+    casos
+        .fusionar_eventos(&[cuenta(
+            "c1",
+            "Efectivo",
+            "2026-11-24T09:00:00Z",
+            dispositivo,
+        )])
+        .expect("cuenta inicial");
+    casos
+}
+
+#[test]
+fn hermanas_duplicadas_creadas_sin_conexion_se_conservan_tras_sincronizar() {
+    let mut laptop = libro_dispositivo("laptop", "laptop", "2026-11-24T10:00:00Z");
+    let mut telefono = libro_dispositivo("teléfono", "telefono", "2026-11-24T10:05:00Z");
+
+    let sub_laptop = laptop
+        .crear_categoria(aplicacion::NuevaCategoria {
+            nombre: "Mercado".to_string(),
+            tipo: "gasto".to_string(),
+            id_padre: Some("gasto:alimentacion".to_string()),
+        })
+        .unwrap();
+
+    let sub_telefono = telefono
+        .crear_categoria(aplicacion::NuevaCategoria {
+            nombre: "mercado".to_string(),
+            tipo: "gasto".to_string(),
+            id_padre: Some("gasto:alimentacion".to_string()),
+        })
+        .unwrap();
+
+    assert_ne!(sub_laptop.id, sub_telefono.id);
+
+    // Exportar desde teléfono e importar/sincronizar en laptop.
+    let copia_telefono = telefono
+        .exportar_copia(Some("frase secreta de prueba 123"), &CifradorFalso)
+        .unwrap();
+    let informe = laptop
+        .importar_copia(
+            &copia_telefono,
+            Some("frase secreta de prueba 123"),
+            &CifradorFalso,
+        )
+        .unwrap();
+
+    assert_eq!(informe.nuevos.len(), 1);
+    assert!(informe.rechazados.is_empty());
+
+    // Ambas hermanas se conservan en el libro fusionado.
+    let cats = laptop.listar_categorias().unwrap();
+    let hermanas: Vec<_> = cats
+        .iter()
+        .filter(|c| c.id_padre.as_deref() == Some("gasto:alimentacion"))
+        .collect();
+    assert_eq!(hermanas.len(), 2);
+}
+
+#[test]
+fn importar_rechaza_limite_malformado_con_motivo_y_aplica_el_resto() {
+    let mut destino = libro_con_cuenta("laptop", "2026-11-24T10:00:00Z");
+
+    let limite_malo = evento(
+        "evt-lim-malo",
+        "LimiteDefinido",
+        "2026-11-24T11:00:00Z",
+        "teléfono",
+        r#"{"id_categoria":"gasto:alimentacion","monto":"-50","umbral":80,"desde":"2026-11"}"#,
+    );
+    let limite_bueno = evento(
+        "evt-lim-bueno",
+        "LimiteDefinido",
+        "2026-11-24T11:01:00Z",
+        "teléfono",
+        r#"{"id_categoria":"gasto:alimentacion","monto":"500.00","umbral":80,"desde":"2026-11"}"#,
+    );
+
+    let informe = destino
+        .fusionar_eventos(&[limite_malo, limite_bueno])
+        .unwrap();
+    assert_eq!(informe.nuevos.len(), 1);
+    assert_eq!(informe.nuevos[0].id, "evt-lim-bueno");
+    assert_eq!(informe.rechazados.len(), 1);
+    assert_eq!(informe.rechazados[0].evento.id, "evt-lim-malo");
+    assert!(
+        informe.rechazados[0]
+            .motivo
+            .mensaje()
+            .contains("evt-lim-malo")
+    );
+}
