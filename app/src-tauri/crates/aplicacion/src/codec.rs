@@ -609,9 +609,7 @@ pub fn serializar_limite_quitado(evento: &dominio::LimiteQuitado) -> String {
 }
 
 /// Deserializa y valida un evento `LimiteQuitado`.
-pub fn deserializar_limite_quitado(
-    datos: &str,
-) -> Result<dominio::LimiteQuitado, ErrorAplicacion> {
+pub fn deserializar_limite_quitado(datos: &str) -> Result<dominio::LimiteQuitado, ErrorAplicacion> {
     let valor: Value = serde_json::from_str(datos)
         .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
     let desde = texto(&valor, "desde")?;

@@ -6,7 +6,7 @@
 //! con el libro de eventos, incluido el saldo inicial separado del actual (D-11).
 
 use crate::puertos::{
-    CategoriaProyectada, CuentaProyectada, EventoRegistrado, MonedaProyectada,
+    CategoriaProyectada, CuentaProyectada, EventoRegistrado, GastoParaSugerencia, MonedaProyectada,
     MovimientoProyectado, RepositorioEventos, ResultadoGuardado, TasaProyectada,
 };
 
@@ -72,6 +72,18 @@ pub fn datos_corregido(
 ) -> String {
     format!(
         r#"{{"id":"{id}","movimiento_original_id":"{original}","cuenta_id":"{cuenta_id}","tipo":"{tipo}","monto":"{monto}","fecha":"{fecha}","categoria_id":"{categoria_id}"}}"#
+    )
+}
+
+/// Construye una carga JSON válida de un evento `GastoDeGrupoAplicado`.
+pub fn datos_gasto_de_grupo(
+    evento_servidor_id: &str,
+    id_cuenta: &str,
+    monto: &str,
+    concepto: &str,
+) -> String {
+    format!(
+        r#"{{"id_evento_servidor":"{evento_servidor_id}","id_grupo":"g1","id_gasto":"gasto-1","id_cuenta":"{id_cuenta}","monto":"{monto}","moneda":"USD","fecha":"2026-10-16","concepto":"{concepto}","incluye_redondeo":false}}"#
     )
 }
 
@@ -367,6 +379,60 @@ where
     assert_eq!(
         repo.listar_movimientos().expect("listar movimientos"),
         movimientos_antes
+    );
+
+    // 11. `gastos_con_nota` alimenta la sugerencia: solo gastos vigentes,
+    //     manuales y con nota. Quedan fuera ingresos, movimientos sin nota y
+    //     partes de grupo (aunque traigan concepto).
+    let mut repo = fabrica();
+    repo.guardar(&evento_de_prueba(
+        "sg-cuenta",
+        &datos_cuenta_con_saldo("c-sg", "Cartera", "0.00"),
+    ))
+    .expect("guardar cuenta");
+    for (id, nombre, tipo) in [
+        ("sg-cat-gasto", "gasto:alimentacion", "gasto"),
+        ("sg-cat-ingreso", "ingreso:salario", "ingreso"),
+        ("sg-cat-otros", "gasto:otros", "gasto"),
+    ] {
+        repo.guardar(&evento_de_tipo(
+            id,
+            "CategoriaCreada",
+            &datos_categoria(nombre, nombre, tipo, false),
+        ))
+        .expect("guardar categoría");
+    }
+    repo.guardar(&evento_de_tipo(
+        "sg-m1",
+        "MovimientoRegistrado",
+        r#"{"id":"sg1","cuenta_id":"c-sg","tipo":"egreso","monto":"10.00","fecha":"2026-10-17","categoria_id":"gasto:alimentacion","nota":"Mercado del sábado"}"#,
+    ))
+    .expect("guardar gasto con nota");
+    repo.guardar(&evento_de_tipo(
+        "sg-m2",
+        "MovimientoRegistrado",
+        r#"{"id":"sg2","cuenta_id":"c-sg","tipo":"ingreso","monto":"50.00","fecha":"2026-10-17","categoria_id":"ingreso:salario","nota":"Mercado del sábado"}"#,
+    ))
+    .expect("guardar ingreso con nota");
+    repo.guardar(&evento_de_tipo(
+        "sg-m3",
+        "MovimientoRegistrado",
+        r#"{"id":"sg3","cuenta_id":"c-sg","tipo":"egreso","monto":"5.00","fecha":"2026-10-17","categoria_id":"gasto:otros"}"#,
+    ))
+    .expect("guardar gasto sin nota");
+    repo.guardar(&evento_de_tipo(
+        "sg-grupo",
+        crate::proyector::TIPO_GASTO_DE_GRUPO_APLICADO,
+        &datos_gasto_de_grupo("servidor-1", "c-sg", "7.00", "cena del grupo"),
+    ))
+    .expect("guardar parte de grupo");
+
+    assert_eq!(
+        repo.gastos_con_nota().expect("leer gastos con nota"),
+        vec![GastoParaSugerencia {
+            categoria_id: "gasto:alimentacion".to_string(),
+            nota: "Mercado del sábado".to_string(),
+        }]
     );
 
     // 18. `guardar_lote` aplica todos los eventos a la vez: si uno falla no queda

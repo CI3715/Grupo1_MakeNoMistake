@@ -120,6 +120,25 @@ pub struct IdCategoriaDto {
     pub categoria_id: String,
 }
 
+/// Datos para pedir una sugerencia de categoría mientras se escribe la nota de un gasto.
+#[derive(Deserialize)]
+pub struct SugerirCategoriaDto {
+    #[serde(default)]
+    pub nota: String,
+}
+
+/// Categoría propuesta por el motor local (Entrega 9, RF-INF-06).
+///
+/// `origen`: "historial_exacto", "historial_palabras" o "diccionario". El comando
+/// responde `null` cuando ninguna regla coincide.
+#[derive(Serialize)]
+pub struct SugerenciaCategoriaDto {
+    pub categoria_id: String,
+    pub ruta: String,
+    pub motivo: String,
+    pub origen: String,
+}
+
 /// Límite de gasto mensual vigente para una categoría o subcategoría.
 #[derive(Serialize)]
 pub struct LimiteDto {
@@ -331,6 +350,17 @@ impl From<aplicacion::CategoriaListada> for CategoriaDto {
             id_padre: c.id_padre,
             archivada: c.archivada,
             nombre_repetido: false,
+        }
+    }
+}
+
+impl From<aplicacion::SugerenciaCategoriaVista> for SugerenciaCategoriaDto {
+    fn from(s: aplicacion::SugerenciaCategoriaVista) -> Self {
+        SugerenciaCategoriaDto {
+            categoria_id: s.categoria_id,
+            ruta: s.ruta,
+            motivo: s.motivo,
+            origen: s.origen,
         }
     }
 }
