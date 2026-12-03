@@ -205,3 +205,100 @@ pub fn avisos_al_registrar_vista(
         .map(|a| aviso_a_vista(a, ctx_previo.catalogo_monedas))
         .collect()
 }
+
+// ---------- Informe de gasto por categoría (RF-INF-02) ----------
+
+/// Una subcategoría dentro del desglose del informe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FilaSubcategoriaGastoVista {
+    pub id_categoria: String,
+    pub nombre: String,
+    pub archivada: bool,
+    /// `None` si falta una tasa para valorarla.
+    pub gastado: Option<String>,
+    pub faltantes: Vec<TasaFaltantePresupuestoVista>,
+}
+
+/// Una categoría de primer nivel con su gasto en el rango y, si lo tiene, su presupuesto
+/// del mes (solo cuando el rango cae dentro de un mismo mes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FilaCategoriaGastoVista {
+    pub id_categoria: String,
+    pub nombre: String,
+    pub archivada: bool,
+    pub gastado: Option<String>,
+    pub faltantes: Vec<TasaFaltantePresupuestoVista>,
+    pub limite: Option<String>,
+    pub umbral: Option<u32>,
+    pub porcentaje: Option<u32>,
+    pub estado: Option<String>,
+    pub excedido: Option<String>,
+    pub subcategorias: Vec<FilaSubcategoriaGastoVista>,
+}
+
+/// Informe de gasto por categoría listo para la interfaz, con los montos como texto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InformeGastoCategoriaVista {
+    pub desde: String,
+    pub hasta: String,
+    pub moneda_base: String,
+    pub cuenta_id: Option<String>,
+    /// `None` si falta alguna tasa.
+    pub total: Option<String>,
+    pub categorias: Vec<FilaCategoriaGastoVista>,
+}
+
+/// Traduce el informe del dominio a su vista. `nombre` da el nombre y si está archivada
+/// cada categoría; `avance`, el presupuesto del mes de una categoría si lo tiene.
+pub fn informe_gasto_a_vista(
+    informe: dominio::informes::InformeGastoPorCategoria,
+    nombre: &dyn Fn(&str) -> (String, bool),
+    avance: &dyn Fn(&str) -> Option<AvancePresupuestoVista>,
+    catalogo_monedas: &[Moneda],
+) -> InformeGastoCategoriaVista {
+    let decs = decimales_base(&informe.moneda_base, catalogo_monedas);
+    let texto = |v: Option<Decimal>| v.map(|d| formatear_decimal(d, decs));
+    let faltantes = |l: Vec<TasaFaltante>| l.into_iter().map(tasa_faltante_a_vista).collect();
+    let categorias = informe
+        .categorias
+        .into_iter()
+        .map(|c| {
+            let (nombre_cat, archivada) = nombre(&c.id_categoria);
+            let presupuesto = avance(&c.id_categoria);
+            FilaCategoriaGastoVista {
+                nombre: nombre_cat,
+                archivada,
+                gastado: texto(c.gastado_mostrado),
+                faltantes: faltantes(c.faltantes),
+                limite: presupuesto.as_ref().map(|p| p.limite.clone()),
+                umbral: presupuesto.as_ref().map(|p| p.umbral),
+                porcentaje: presupuesto.as_ref().and_then(|p| p.porcentaje),
+                estado: presupuesto.as_ref().and_then(|p| p.estado.clone()),
+                excedido: presupuesto.and_then(|p| p.excedido),
+                subcategorias: c
+                    .subcategorias
+                    .into_iter()
+                    .map(|s| {
+                        let (nombre_sub, archivada_sub) = nombre(&s.id_categoria);
+                        FilaSubcategoriaGastoVista {
+                            id_categoria: s.id_categoria,
+                            nombre: nombre_sub,
+                            archivada: archivada_sub,
+                            gastado: texto(s.gastado_mostrado),
+                            faltantes: faltantes(s.faltantes),
+                        }
+                    })
+                    .collect(),
+                id_categoria: c.id_categoria,
+            }
+        })
+        .collect();
+    InformeGastoCategoriaVista {
+        desde: informe.desde,
+        hasta: informe.hasta,
+        moneda_base: informe.moneda_base,
+        cuenta_id: informe.cuenta_id,
+        total: texto(informe.total_mostrado),
+        categorias,
+    }
+}

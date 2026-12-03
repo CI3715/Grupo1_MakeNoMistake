@@ -7,6 +7,7 @@
 //! [`ConsolidacionSaldo`], [`DetalleConsolidacion`].
 
 pub mod division;
+pub mod informes;
 pub mod presupuestos;
 
 use rust_decimal::Decimal;
@@ -703,12 +704,20 @@ pub struct GastoDeGrupoAplicado {
     pub concepto: String,
     /// La parte incluye céntimos de redondeo de la división.
     pub incluye_redondeo: bool,
+    /// Categoría de gasto con la que entra la parte (Entrega 9): la elegida para su grupo
+    /// o [`CATEGORIA_PARTES_DE_GRUPO`] si no se eligió ninguna. Las partes nunca se
+    /// clasifican solas con la sugerencia de categoría (RF-INF-06).
+    pub id_categoria: String,
 }
+
+/// Categoría con la que entran las partes de un grupo sin categoría elegida («Otros gastos»).
+/// Los eventos de la Entrega 7 no traen categoría y se leen con esta.
+pub const CATEGORIA_PARTES_DE_GRUPO: &str = "gasto:otros";
 
 impl GastoDeGrupoAplicado {
     /// El movimiento que esta parte produce en el libro: un gasto por el monto de la
-    /// parte, en «Otros gastos», con el concepto como nota y el mismo id del evento del
-    /// servidor (el libro no puede tener dos movimientos para el mismo evento).
+    /// parte, en la categoría de la parte, con el concepto como nota y el mismo id del
+    /// evento del servidor (el libro no puede tener dos movimientos para el mismo evento).
     pub fn como_movimiento(&self) -> MovimientoRegistrado {
         MovimientoRegistrado {
             id_movimiento: self.id_evento_servidor.clone(),
@@ -717,7 +726,7 @@ impl GastoDeGrupoAplicado {
             monto: self.monto,
             moneda: self.moneda.clone(),
             fecha: self.fecha.clone(),
-            id_categoria: "gasto:otros".to_string(),
+            id_categoria: self.id_categoria.clone(),
             nota: Some(self.concepto.clone()),
         }
     }
@@ -1425,7 +1434,10 @@ fn categoria_de_gasto_para_limite(
     errores: &mut Vec<ErrorDominio>,
 ) {
     match categorias_existentes.iter().find(|c| c.id == id_categoria) {
-        None => errores.push(ErrorDominio::nuevo(Campo::Categoria, "La categoría no existe")),
+        None => errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "La categoría no existe",
+        )),
         Some(c) if c.tipo != TipoMovimiento::Gasto => errores.push(ErrorDominio::nuevo(
             Campo::Categoria,
             "Solo las categorías de gasto pueden tener un límite",
@@ -4755,6 +4767,7 @@ mod pruebas_gasto_de_grupo {
             fecha: "2026-11-20".into(),
             concepto: "Viaje a Mérida · Hotel".into(),
             incluye_redondeo: false,
+            id_categoria: CATEGORIA_PARTES_DE_GRUPO.into(),
         };
         let m = parte.como_movimiento();
         assert_eq!(m.id_movimiento, "e-100");
@@ -4763,5 +4776,11 @@ mod pruebas_gasto_de_grupo {
         assert_eq!(m.monto, Decimal::new(3333, 2));
         assert_eq!(m.id_categoria, "gasto:otros");
         assert_eq!(m.nota.as_deref(), Some("Viaje a Mérida · Hotel"));
+
+        let elegida = GastoDeGrupoAplicado {
+            id_categoria: "gasto:transporte".into(),
+            ..parte
+        };
+        assert_eq!(elegida.como_movimiento().id_categoria, "gasto:transporte");
     }
 }

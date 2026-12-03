@@ -95,6 +95,7 @@ fn parte_del_hotel(
         fecha: "2026-03-14".into(),
         concepto: "Viaje a Mérida · Hotel".into(),
         incluye_redondeo: redondeo,
+        categoria_id: None,
     }
 }
 

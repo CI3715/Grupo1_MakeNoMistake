@@ -214,6 +214,9 @@ pub struct DatosParteDeGrupo {
     /// Ya armado: "<grupo> · <gasto>".
     pub concepto: String,
     pub incluye_redondeo: bool,
+    /// Categoría elegida para el grupo (Entrega 9). `None`, o una que ya no sirve para un
+    /// gasto (archivada o eliminada), hace que la parte entre en «Otros gastos».
+    pub categoria_id: Option<String>,
 }
 
 /// Una parte tal como la entrega GET /cambios, antes de saber a qué cuenta va (Entrega 7).
@@ -235,7 +238,17 @@ pub struct ParteDeGrupoEntrante {
 
 impl ParteDeGrupoEntrante {
     /// Los datos para aplicarla a una cuenta; el concepto queda «<grupo> · <gasto>».
+    /// La parte entra en «Otros gastos».
     pub fn con_cuenta(&self, cuenta_id: &str) -> DatosParteDeGrupo {
+        self.con_cuenta_y_categoria(cuenta_id, None)
+    }
+
+    /// Como [`Self::con_cuenta`], con la categoría elegida para el grupo (Entrega 9).
+    pub fn con_cuenta_y_categoria(
+        &self,
+        cuenta_id: &str,
+        categoria_id: Option<&str>,
+    ) -> DatosParteDeGrupo {
         DatosParteDeGrupo {
             evento_servidor_id: self.evento_servidor_id.clone(),
             grupo_id: self.grupo_id.clone(),
@@ -246,6 +259,7 @@ impl ParteDeGrupoEntrante {
             fecha: self.fecha.clone(),
             concepto: format!("{} · {}", self.grupo_nombre, self.concepto),
             incluye_redondeo: self.incluye_redondeo,
+            categoria_id: categoria_id.map(str::to_string),
         }
     }
 }
@@ -626,6 +640,11 @@ impl CasosDeUso {
         self.reloj.hoy().get(..7).unwrap_or_default().to_string()
     }
 
+    /// Mes en curso (`AAAA-MM`) según el reloj del libro.
+    pub fn mes_en_curso(&self) -> String {
+        self.mes_actual()
+    }
+
     /// Define (o cambia) el límite de gasto mensual de una categoría o subcategoría (RF-PRE-01).
     /// Rige desde el mes en curso y se repite cada mes hasta que se cambie o se quite.
     pub fn definir_limite(
@@ -796,6 +815,106 @@ impl CasosDeUso {
             tasas: &estado.tasas,
         };
         Ok(crate::presupuestos::avances_del_mes_vista(mes, &ctx))
+    }
+
+    /// Informe de gasto por categoría entre `desde` y `hasta` (`AAAA-MM-DD`, ambos
+    /// incluidos), de todas las cuentas o solo de `cuenta_id` (RF-INF-02). Cada gasto se
+    /// valora con la tasa de su fecha; si el rango cae dentro de un mismo mes, cada categoría
+    /// con presupuesto en ese mes trae también su avance (el del mes entero y de todas las
+    /// cuentas, porque así se mide el presupuesto).
+    pub fn informe_gasto_por_categoria(
+        &self,
+        desde: &str,
+        hasta: &str,
+        cuenta_id: Option<&str>,
+    ) -> Result<crate::presupuestos::InformeGastoCategoriaVista, ErrorAplicacion> {
+        let desde = desde.trim();
+        let hasta = hasta.trim();
+        let cuenta_id = cuenta_id.map(str::trim).filter(|c| !c.is_empty());
+        let estado = self.proyectar_libro()?;
+
+        let mut errores = Vec::new();
+        let mut error = |campo: &str, mensaje: &str| {
+            errores.push(ErrorValidacion {
+                campo: Some(campo.to_string()),
+                mensaje: mensaje.to_string(),
+            })
+        };
+        let desde_ok = dominio::validar_fecha(desde).is_ok();
+        let hasta_ok = dominio::validar_fecha(hasta).is_ok();
+        if !desde_ok {
+            error(
+                "desde",
+                "La fecha inicial debe tener el formato AAAA-MM-DD.",
+            );
+        }
+        if !hasta_ok {
+            error("hasta", "La fecha final debe tener el formato AAAA-MM-DD.");
+        }
+        if desde_ok && hasta_ok && desde > hasta {
+            error(
+                "hasta",
+                "La fecha final no puede ser anterior a la inicial.",
+            );
+        }
+        if let Some(c) = cuenta_id
+            && !estado.cuentas.iter().any(|x| x.cuenta.id == c)
+        {
+            error("cuenta_id", "La cuenta elegida no existe.");
+        }
+        if !errores.is_empty() {
+            return Err(ErrorAplicacion::Validacion(errores));
+        }
+
+        let mes = (desde.get(..7) == hasta.get(..7)).then(|| desde[..7].to_string());
+        Ok(con_contexto_presupuesto(&estado, |ctx| {
+            let informe = dominio::informes::calcular_gasto_por_categoria(
+                dominio::informes::ConsultaGastoPorCategoria {
+                    desde,
+                    hasta,
+                    cuenta_id,
+                },
+                ctx,
+            );
+            let nombre = |id: &str| -> (String, bool) {
+                let cat = estado.categorias.iter().find(|c| c.id == id);
+                let archivada = estado.archivadas.contains(id)
+                    || cat
+                        .and_then(|c| c.id_padre.as_ref())
+                        .is_some_and(|p| estado.archivadas.contains(p));
+                (
+                    cat.map(|c| c.nombre.clone())
+                        .unwrap_or_else(|| id.to_string()),
+                    archivada,
+                )
+            };
+            let avance = |id: &str| {
+                mes.as_deref()
+                    .and_then(|m| crate::presupuestos::avance_categoria_vista(id, m, ctx))
+            };
+            crate::presupuestos::informe_gasto_a_vista(
+                informe,
+                &nombre,
+                &avance,
+                ctx.catalogo_monedas,
+            )
+        }))
+    }
+
+    /// Comprueba que `categoria_id` sirve para las partes de un grupo: una categoría de
+    /// gasto que existe y no está archivada (RF-LIB-07). Devuelve su id canónico; el error
+    /// indica el campo `categoria_id`.
+    pub fn validar_categoria_de_grupo(
+        &self,
+        categoria_id: &str,
+    ) -> Result<String, ErrorAplicacion> {
+        let estado = self.proyectar_libro()?;
+        validar_categoria_para_partes(categoria_id, &estado).map_err(|mensaje| {
+            ErrorAplicacion::Validacion(vec![ErrorValidacion {
+                campo: Some("categoria_id".to_string()),
+                mensaje: mensaje.to_string(),
+            }])
+        })
     }
 
     fn guardar_evento_de_categoria(
@@ -999,6 +1118,12 @@ impl CasosDeUso {
             ));
         }
         monto.rescale(moneda.decimales);
+        // Nunca se clasifica sola con la sugerencia (RF-INF-06): la elegida o «Otros gastos».
+        let id_categoria = datos
+            .categoria_id
+            .as_deref()
+            .and_then(|id| validar_categoria_para_partes(id, &estado).ok())
+            .unwrap_or_else(|| dominio::CATEGORIA_PARTES_DE_GRUPO.to_string());
         let parte = dominio::GastoDeGrupoAplicado {
             id_evento_servidor: datos.evento_servidor_id.clone(),
             id_grupo: datos.grupo_id,
@@ -1009,6 +1134,7 @@ impl CasosDeUso {
             fecha: datos.fecha,
             concepto: datos.concepto,
             incluye_redondeo: datos.incluye_redondeo,
+            id_categoria,
         };
         let evento = EventoRegistrado {
             id: crate::identificadores::id_evento_parte_de_grupo(&datos.evento_servidor_id),
@@ -1812,6 +1938,65 @@ impl MontoDesdeEvento for Monto {
 }
 
 /// Calcula la composición y el saldo derivado de una cuenta usando la función pura del dominio.
+/// Arma el contexto del motor de presupuestos con el libro proyectado y se lo pasa a `f`.
+fn con_contexto_presupuesto<R>(
+    estado: &EstadoLibro,
+    f: impl FnOnce(&dominio::presupuestos::ContextoPresupuesto<'_>) -> R,
+) -> R {
+    let nodos: Vec<dominio::presupuestos::NodoCategoria> = estado
+        .categorias
+        .iter()
+        .map(dominio::presupuestos::NodoCategoria::from)
+        .collect();
+    let historial: Vec<dominio::presupuestos::CambioLimitePresupuesto> = estado
+        .limites
+        .iter()
+        .map(dominio::presupuestos::CambioLimitePresupuesto::from)
+        .collect();
+    let movs: Vec<Movimiento> = estado
+        .movimientos
+        .iter()
+        .map(|m| m.movimiento.clone())
+        .collect();
+    let ajustes: Vec<Ajuste> = estado.ajustes.iter().map(|a| a.ajuste.clone()).collect();
+    f(&dominio::presupuestos::ContextoPresupuesto {
+        moneda_base: &estado.moneda_base,
+        catalogo_monedas: &estado.monedas,
+        categorias: &nodos,
+        historial_limites: &historial,
+        movimientos: &movs,
+        ajustes: &ajustes,
+        tasas: &estado.tasas,
+    })
+}
+
+/// Una categoría sirve para las partes de un grupo si es de gasto, existe y no está
+/// archivada (ni ella ni su padre). Devuelve el id canónico o el mensaje del rechazo.
+fn validar_categoria_para_partes(
+    categoria_id: &str,
+    estado: &EstadoLibro,
+) -> Result<String, &'static str> {
+    let id = id_categoria_canonico(categoria_id.trim());
+    if id.is_empty() {
+        return Err("Elige una categoría para las partes de este grupo.");
+    }
+    let Some(cat) = estado.categorias.iter().find(|c| c.id == id) else {
+        return Err("La categoría elegida no existe.");
+    };
+    if cat.tipo != TipoMovimiento::Gasto {
+        return Err("Las partes de un grupo son gastos: elige una categoría de gasto.");
+    }
+    let archivada = estado.archivadas.contains(&id)
+        || cat
+            .id_padre
+            .as_ref()
+            .is_some_and(|p| estado.archivadas.contains(p));
+    if archivada {
+        return Err("Esa categoría está archivada. Elige otra.");
+    }
+    Ok(id)
+}
+
 fn calcular_composicion_de_cuenta(
     cuenta_ev: &CuentaCreada,
     estado: &EstadoLibro,

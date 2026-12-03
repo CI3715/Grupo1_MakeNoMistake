@@ -844,6 +844,7 @@ fn historial_limites_entre_meses_partes_de_grupo_y_sin_ingresos() {
         fecha: "2026-10-15".into(),
         concepto: "Viaje · Hotel".into(),
         incluye_redondeo: false,
+        id_categoria: "gasto:otros".into(),
     }
     .como_movimiento();
 
@@ -857,6 +858,7 @@ fn historial_limites_entre_meses_partes_de_grupo_y_sin_ingresos() {
         fecha: "2026-11-15".into(),
         concepto: "Viaje · Comida".into(),
         incluye_redondeo: false,
+        id_categoria: "gasto:otros".into(),
     }
     .como_movimiento();
 

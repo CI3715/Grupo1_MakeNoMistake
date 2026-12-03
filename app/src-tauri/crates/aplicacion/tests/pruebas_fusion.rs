@@ -227,6 +227,7 @@ fn parte_de_grupo() -> DatosParteDeGrupo {
         fecha: "2026-11-24".to_string(),
         concepto: "Viaje · Hotel".to_string(),
         incluye_redondeo: false,
+        categoria_id: None,
     }
 }
 

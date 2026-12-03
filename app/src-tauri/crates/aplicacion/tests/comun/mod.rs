@@ -200,6 +200,7 @@ pub fn libro_completo() -> CasosDeUso {
             fecha: "2026-11-21".to_string(),
             concepto: "Viaje a Mérida · Hotel".to_string(),
             incluye_redondeo: false,
+            categoria_id: None,
         })
         .unwrap();
     }

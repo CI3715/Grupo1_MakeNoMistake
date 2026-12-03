@@ -609,9 +609,7 @@ pub fn serializar_limite_quitado(evento: &dominio::LimiteQuitado) -> String {
 }
 
 /// Deserializa y valida un evento `LimiteQuitado`.
-pub fn deserializar_limite_quitado(
-    datos: &str,
-) -> Result<dominio::LimiteQuitado, ErrorAplicacion> {
+pub fn deserializar_limite_quitado(datos: &str) -> Result<dominio::LimiteQuitado, ErrorAplicacion> {
     let valor: Value = serde_json::from_str(datos)
         .map_err(|e| ErrorAplicacion::Interno(format!("evento con JSON inválido: {e}")))?;
     let desde = texto(&valor, "desde")?;
@@ -697,6 +695,10 @@ pub fn serializar_gasto_de_grupo(evento: &dominio::GastoDeGrupoAplicado) -> Stri
         "incluye_redondeo".into(),
         Value::Bool(evento.incluye_redondeo),
     );
+    obj.insert(
+        "id_categoria".into(),
+        Value::String(evento.id_categoria.clone()),
+    );
     Value::Object(obj).to_string()
 }
 
@@ -724,7 +726,20 @@ pub fn deserializar_gasto_de_grupo(
             .get("incluye_redondeo")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        id_categoria: categoria_de_parte(&valor),
     })
+}
+
+/// Categoría de una parte de grupo guardada: los eventos de la Entrega 7 no la traen y
+/// entran en «Otros gastos». Se devuelve con su id canónico.
+pub fn categoria_de_parte(valor: &Value) -> String {
+    valor
+        .get("id_categoria")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(crate::categorias::id_categoria_canonico)
+        .unwrap_or_else(|| dominio::CATEGORIA_PARTES_DE_GRUPO.to_string())
 }
 
 #[cfg(test)]
@@ -746,6 +761,7 @@ mod pruebas_gasto_de_grupo {
             fecha: "2026-11-20".into(),
             concepto: "Viaje a Mérida · Hotel".into(),
             incluye_redondeo: true,
+            id_categoria: "gasto:transporte".into(),
         }
     }
 
@@ -762,6 +778,13 @@ mod pruebas_gasto_de_grupo {
         let v: Value = serde_json::from_str(&serializar_gasto_de_grupo(&evento())).unwrap();
         assert_eq!(v["id_evento_servidor"], "e-100");
         assert_eq!(v["monto"], "33.33");
+    }
+
+    #[test]
+    fn una_parte_de_la_entrega_7_sin_categoria_entra_en_otros_gastos() {
+        let json = r#"{"id_evento_servidor":"e-1","id_grupo":"g","id_gasto":"x","id_cuenta":"c","monto":"5.00","moneda":"USD","fecha":"2026-11-20","concepto":"G · X"}"#;
+        let parte = deserializar_gasto_de_grupo(json, &Moneda::catalogo()).unwrap();
+        assert_eq!(parte.id_categoria, "gasto:otros");
     }
 
     #[test]

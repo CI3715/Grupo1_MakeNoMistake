@@ -891,6 +891,7 @@ mod tests {
             fecha: "2026-11-18".into(),
             concepto: "Cena grupal".into(),
             incluye_redondeo: false,
+            id_categoria: "gasto:otros".into(),
         };
         let mut ev_grupo = parte_grupo.como_movimiento();
         ev_grupo.id_categoria = "sub:delivery".into();
