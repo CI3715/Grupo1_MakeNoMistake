@@ -49,16 +49,11 @@ export const FormularioCategoria: React.FC<FormularioCategoriaProps> = ({
           value={tipo}
           onChange={(e) => setTipo(e.target.value as 'gasto' | 'ingreso')}
           className={`w-full border px-3 py-2 rounded-xl text-xs focus:outline-none cursor-pointer appearance-none ${bgInput}`}
-          style={{
-            backgroundColor: modoOscuro ? '#0F1420' : '#ffffff',
-            color: modoOscuro ? '#ffffff' : '#0f172a',
-            borderColor: modoOscuro ? '#374151' : '#e2e8f0',
-          }}
         >
-          <option value="gasto" style={{ backgroundColor: modoOscuro ? '#0F1420' : '#ffffff', color: modoOscuro ? '#ffffff' : '#0f172a' }}>
+          <option value="gasto">
             Gasto
           </option>
-          <option value="ingreso" style={{ backgroundColor: modoOscuro ? '#0F1420' : '#ffffff', color: modoOscuro ? '#ffffff' : '#0f172a' }}>
+          <option value="ingreso">
             Ingreso
           </option>
         </select>

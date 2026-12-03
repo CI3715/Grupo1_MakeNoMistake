@@ -91,12 +91,7 @@ export function TablaParticipantes({
                           onChange={(e) => onValor(m.usuario, e.target.value)}
                           placeholder={regla === 'porcentajes' ? '50' : '40,00'}
                           aria-label={`${etiquetaValor} de ${m.nombre_visible}`}
-                          style={{
-                            backgroundColor: modoOscuro ? '#0F1420' : '#ffffff',
-                            color: modoOscuro ? '#ffffff' : '#0f172a',
-                            borderColor: modoOscuro ? '#374151' : '#e2e8f0',
-                          }}
-                          className="w-16 rounded-lg border px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+                          className="campo w-16 rounded-lg border px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                         />
                         <span className={tema.textoSuave} aria-hidden="true">
                           {regla === 'porcentajes' ? '%' : moneda}

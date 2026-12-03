@@ -48,8 +48,7 @@ export function CampoSelect({
         disabled={deshabilitado}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? idError : undefined}
-        style={error ? { ...tema.estiloInput, borderColor: '#f43f5e' } : tema.estiloInput}
-        className="w-full rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-60"
+        className="campo w-full rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-60"
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {opciones.map((o) => (

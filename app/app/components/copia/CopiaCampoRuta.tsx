@@ -52,8 +52,7 @@ export function CopiaCampoRuta({
           placeholder="Todavía no elegiste ninguna"
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
-          style={error ? { ...tema.estiloInput, borderColor: '#f43f5e' } : tema.estiloInput}
-          className="min-w-0 flex-1 rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+          className="campo min-w-0 flex-1 rounded-xl border px-3 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
         />
         <BotonAccion
           modoOscuro={modoOscuro}

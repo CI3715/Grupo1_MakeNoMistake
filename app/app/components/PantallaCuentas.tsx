@@ -305,9 +305,6 @@ export function PantallaCuentas({
     ? 'bg-[#151C28] border-gray-800/80 text-white'
     : 'bg-white border-gray-200 text-slate-900';
 
-  const estiloInput = modoOscuro
-    ? { backgroundColor: '#0F1420', color: '#ffffff', borderColor: '#374151', colorScheme: 'dark' }
-    : { backgroundColor: '#ffffff', color: '#0f172a', borderColor: '#e2e8f0', colorScheme: 'light' };
 
   const textMuted = modoOscuro ? 'text-gray-400' : 'text-gray-500';
 
@@ -418,8 +415,7 @@ export function PantallaCuentas({
                 <select
                   value={cuentaActivaId}
                   onChange={(e) => setCuentaActivaId(e.target.value)}
-                  style={estiloInput}
-                  className="border px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ml-2 focus:outline-none"
+                  className="campo border px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ml-2 focus:outline-none"
                 >
                   {cuentas.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -605,8 +601,7 @@ export function PantallaCuentas({
                   placeholder="Ej: 50,00"
                   value={montoMov}
                   onChange={(e) => setMontoMov(e.target.value)}
-                  style={estiloInput}
-                  className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  className="campo w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
                 />
                 {erroresMov.monto && <p className="text-rose-400 text-[11px] font-medium mt-1">{erroresMov.monto}</p>}
               </div>
@@ -617,8 +612,7 @@ export function PantallaCuentas({
                   type="date"
                   value={fechaMov}
                   onChange={(e) => setFechaMov(e.target.value)}
-                  style={estiloInput}
-                  className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  className="campo w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
                 />
                 {erroresMov.fecha && <p className="text-rose-400 text-[11px] font-medium mt-1">{erroresMov.fecha}</p>}
               </div>
@@ -630,8 +624,7 @@ export function PantallaCuentas({
                   placeholder="Ej. Mercado del fin de semana"
                   value={notaMov}
                   onChange={(e) => setNotaMov(e.target.value)}
-                  style={estiloInput}
-                  className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  className="campo w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
                 />
               </div>
 

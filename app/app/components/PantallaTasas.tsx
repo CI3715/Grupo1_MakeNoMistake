@@ -116,9 +116,6 @@ export const PantallaTasas: React.FC<PantallaTasasProps> = ({ modoOscuro = true 
 
   const bgCard = modoOscuro ? 'bg-[#151C28] border-gray-800 text-white' : 'bg-white border-gray-200 text-slate-900';
 
-  const estiloInput = modoOscuro
-    ? { backgroundColor: '#0F1420', color: '#ffffff', borderColor: '#374151', colorScheme: 'dark' }
-    : { backgroundColor: '#ffffff', color: '#0f172a', borderColor: '#d1d5db', colorScheme: 'light' };
 
   return (
     <div className="w-full space-y-6">
@@ -155,8 +152,7 @@ export const PantallaTasas: React.FC<PantallaTasasProps> = ({ modoOscuro = true 
                 id="moneda-origen"
                 value={origen}
                 onChange={(e) => setOrigen(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
               >
                 {monedas.map((m) => (
                   <option key={m.codigo} value={m.codigo}>
@@ -175,8 +171,7 @@ export const PantallaTasas: React.FC<PantallaTasasProps> = ({ modoOscuro = true 
                 id="moneda-destino"
                 value={destino}
                 onChange={(e) => setDestino(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
               >
                 {monedas.map((m) => (
                   <option key={m.codigo} value={m.codigo}>
@@ -200,8 +195,7 @@ export const PantallaTasas: React.FC<PantallaTasasProps> = ({ modoOscuro = true 
                 placeholder="Ej. 887,00"
                 value={valor}
                 onChange={(e) => setValor(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
               />
               {erroresForm.valor && <span className="text-[11px] text-rose-400 mt-1 block">{erroresForm.valor}</span>}
             </div>
@@ -216,8 +210,7 @@ export const PantallaTasas: React.FC<PantallaTasasProps> = ({ modoOscuro = true 
                 max={fechaHoyLocal()}
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
               />
               {erroresForm.fecha && <span className="text-[11px] text-rose-400 mt-1 block">{erroresForm.fecha}</span>}
             </div>
@@ -232,8 +225,7 @@ export const PantallaTasas: React.FC<PantallaTasasProps> = ({ modoOscuro = true 
                 placeholder="Ej. BCV, Casa de Cambio"
                 value={fuente}
                 onChange={(e) => setFuente(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
               />
               {erroresForm.fuente && <span className="text-[11px] text-rose-400 mt-1 block">{erroresForm.fuente}</span>}
             </div>

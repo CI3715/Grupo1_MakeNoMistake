@@ -11,4 +11,59 @@
     background-color: #0B0F19;
     color: #F8FAFC;
   }
+
+  /*
+   * Colores de los campos de formulario (<input>, <select>) por tema. El tema lo fija el atributo
+   * `data-tema` del contenedor raíz (page.tsx). Sin `data-tema` rige el claro.
+   * Aquí viven los colores que antes se escribían en atributos `style` (Entrega 9, T1): la CSP
+   * de producción ya no admite estilos en línea.
+   */
+  :root,
+  [data-tema='claro'] {
+    --campo-fondo: #ffffff;
+    --campo-texto: #0f172a;
+    --campo-borde: #e2e8f0;
+    /* Algunos formularios antiguos usan un gris un poco más marcado en modo claro. */
+    --campo-borde-fuerte: #d1d5db;
+    --campo-error: #f43f5e;
+    --campo-esquema: light;
+  }
+
+  [data-tema='oscuro'] {
+    --campo-fondo: #0f1420;
+    --campo-texto: #ffffff;
+    --campo-borde: #374151;
+    --campo-borde-fuerte: #374151;
+    --campo-error: #f43f5e;
+    --campo-esquema: dark;
+  }
+}
+
+/*
+ * Va en la capa `components`: las utilidades de Tailwind (capa `utilities`) pueden anularla en un
+ * elemento concreto, cosa que un atributo `style` no permitía.
+ */
+@layer components {
+  .campo {
+    background-color: var(--campo-fondo);
+    color: var(--campo-texto);
+    border-color: var(--campo-borde);
+    color-scheme: var(--campo-esquema);
+  }
+
+  /* Variante con el borde claro más marcado (#d1d5db), para conservar el aspecto de esos formularios. */
+  .campo-borde-fuerte {
+    border-color: var(--campo-borde-fuerte);
+  }
+
+  /* El campo con error lo marca el propio atributo ARIA: no hace falta lógica en el componente. */
+  .campo[aria-invalid='true'] {
+    border-color: var(--campo-error);
+  }
+
+  /* Las opciones desplegables heredan colores del tema, no del sistema. */
+  .campo option {
+    background-color: var(--campo-fondo);
+    color: var(--campo-texto);
+  }
 }

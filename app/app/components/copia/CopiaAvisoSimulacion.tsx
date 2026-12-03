@@ -44,8 +44,7 @@ export function CopiaAvisoSimulacion({ modoOscuro }: { modoOscuro: boolean }) {
             elegirEscenarioSimulado(nuevo);
             setValor(nuevo);
           }}
-          style={tema.estiloInput}
-          className="w-full rounded-xl border px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+          className="campo w-full rounded-xl border px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
         >
           {ESCENARIOS_SIMULADOS.map((e) => (
             <option key={e.valor} value={e.valor}>

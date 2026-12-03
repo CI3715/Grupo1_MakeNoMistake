@@ -64,9 +64,6 @@ export default function DetalleCuenta({
     ? 'bg-[#151C28] border-gray-800 text-white'
     : 'bg-white border-gray-200 text-slate-900';
 
-  const estiloInput = modoOscuro
-    ? { backgroundColor: '#0F1420', color: '#ffffff', borderColor: '#374151', colorScheme: 'dark' }
-    : { backgroundColor: '#ffffff', color: '#0f172a', borderColor: '#d1d5db', colorScheme: 'light' };
 
   const handleSubmitMovimiento = (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,14 +228,12 @@ export default function DetalleCuenta({
                 placeholder="Nombre de categoría"
                 value={nuevaCatNombre}
                 onChange={(e) => setNuevaCatNombre(e.target.value)}
-                style={estiloInput}
-                className="flex-1 border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="campo campo-borde-fuerte flex-1 border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
               <select
                 value={nuevaCatTipo}
                 onChange={(e) => setNuevaCatTipo(e.target.value as 'Ingreso' | 'Gasto')}
-                style={estiloInput}
-                className="border px-3 py-2 rounded-xl text-xs font-medium focus:outline-none cursor-pointer"
+                className="campo campo-borde-fuerte border px-3 py-2 rounded-xl text-xs font-medium focus:outline-none cursor-pointer"
               >
                 <option value="Gasto">Gasto</option>
                 <option value="Ingreso">Ingreso</option>
@@ -291,8 +286,7 @@ export default function DetalleCuenta({
                 placeholder="Ej: 50.00"
                 value={monto}
                 onChange={(e) => setMonto(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                 required
               />
             </div>
@@ -306,8 +300,7 @@ export default function DetalleCuenta({
                 type="date"
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
                 required
               />
             </div>
@@ -320,8 +313,7 @@ export default function DetalleCuenta({
                 id="mov-categoria"
                 value={categoria}
                 onChange={(e) => setCategoria(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none cursor-pointer"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:outline-none cursor-pointer"
                 required
               >
                 <option value="">Seleccione categoría...</option>
@@ -344,8 +336,7 @@ export default function DetalleCuenta({
                 placeholder="Ej: Mercado del sábado"
                 value={nota}
                 onChange={(e) => setNota(e.target.value)}
-                style={estiloInput}
-                className="w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
             </div>
 

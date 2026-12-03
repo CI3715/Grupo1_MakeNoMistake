@@ -283,8 +283,7 @@ export const SelectSocial: React.FC<SelectProps> = ({
         disabled={deshabilitado}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
-        style={error ? { ...tema.estiloInput, borderColor: '#f43f5e' } : tema.estiloInput}
-        className="w-full border px-3 py-2.5 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-60"
+        className="campo w-full border px-3 py-2.5 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-60"
       >
         {opciones.map((o) => (
           <option key={o.valor} value={o.valor}>
