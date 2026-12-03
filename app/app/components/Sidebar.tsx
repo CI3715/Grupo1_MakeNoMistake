@@ -10,6 +10,8 @@ import {
   IconoIntercambio,
   IconoPatrimonio,
   IconoCategorias,
+  IconoPresupuesto,
+  IconoGastoCategoria,
   IconoAmigos,
   IconoGrupos,
   IconoCopiaSeguridad,
@@ -104,6 +106,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <IconoCategorias className="w-4 h-4 shrink-0" />
             <span>Categorías</span>
+          </button>
+
+          <button
+            onClick={() => setPantallaActual('presupuestos')}
+            aria-current={pantallaActual === 'presupuestos' ? 'page' : undefined}
+            className={`flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl font-medium text-sm transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
+              pantallaActual === 'presupuestos'
+                ? 'bg-[#9333EA] text-white shadow-md shadow-purple-900/50'
+                : 'hover:bg-white/10 text-purple-200'
+            }`}
+          >
+            <IconoPresupuesto className="w-4 h-4 shrink-0" />
+            <span>Presupuestos</span>
+          </button>
+
+          <button
+            onClick={() => setPantallaActual('gasto-categoria')}
+            aria-current={pantallaActual === 'gasto-categoria' ? 'page' : undefined}
+            className={`flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl font-medium text-sm transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
+              pantallaActual === 'gasto-categoria'
+                ? 'bg-[#9333EA] text-white shadow-md shadow-purple-900/50'
+                : 'hover:bg-white/10 text-purple-200'
+            }`}
+          >
+            <IconoGastoCategoria className="w-4 h-4 shrink-0" />
+            <span>Gasto por categoría</span>
           </button>
 
           <button

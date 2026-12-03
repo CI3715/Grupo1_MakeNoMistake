@@ -773,3 +773,4 @@ export async function sincronizarLibroCommand(): Promise<InformeSincronizacionLi
 
 // Categorías, subcategorías y sugerencia (Entrega 9): los comandos viven en su propio archivo.
 export * from './comandosCategorias';
+export * from './comandosPresupuestos';
