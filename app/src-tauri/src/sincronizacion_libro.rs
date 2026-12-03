@@ -3,7 +3,9 @@
 //! Sin red: recibe la página ya pedida y decide qué hacer con cada parte.
 //!
 //! - Tipo desconocido: se ignora y el cursor avanza igual (si no, se pedirían siempre).
-//! - Parte con cuenta elegida para su grupo y válida: se aplica al libro.
+//! - Parte con cuenta elegida para su grupo y válida: se aplica al libro, en la categoría
+//!   elegida para el grupo o, si no hay, en «Otros gastos» (Entrega 9). Nunca se clasifica
+//!   sola con la sugerencia de categoría.
 //! - Parte sin cuenta elegida, o con una cuenta que ya no sirve: queda pendiente.
 //! - Parte ya aplicada (por ejemplo, tras reiniciar el cursor): no se hace nada.
 //!
@@ -65,7 +67,12 @@ pub fn armar_lote(
             lote.pendientes_nuevas.push(parte);
             continue;
         };
-        match casos.preparar_parte_de_grupo(parte.con_cuenta(&cuenta)) {
+        let categoria = sync
+            .categoria_de_grupo(&parte.grupo_id)
+            .map_err(|_| almacenamiento())?;
+        match casos
+            .preparar_parte_de_grupo(parte.con_cuenta_y_categoria(&cuenta, categoria.as_deref()))
+        {
             Ok(Some(evento)) => {
                 lote.pendientes_resueltas
                     .push(parte.evento_servidor_id.clone());
@@ -96,8 +103,13 @@ pub fn aplicar_pendientes_del_grupo(
 ) -> Result<LoteLocal, ErroresDto> {
     let mut lote = LoteLocal::default();
     let pendientes = sync.partes_pendientes().map_err(|_| almacenamiento())?;
+    let categoria = sync
+        .categoria_de_grupo(grupo_id)
+        .map_err(|_| almacenamiento())?;
     for parte in pendientes.into_iter().filter(|p| p.grupo_id == grupo_id) {
-        match casos.preparar_parte_de_grupo(parte.con_cuenta(cuenta_id)) {
+        match casos
+            .preparar_parte_de_grupo(parte.con_cuenta_y_categoria(cuenta_id, categoria.as_deref()))
+        {
             Ok(Some(evento)) => {
                 lote.eventos.push(evento);
                 lote.pendientes_resueltas.push(parte.evento_servidor_id);
@@ -209,6 +221,48 @@ mod pruebas {
             cursor,
             hay_mas,
         }
+    }
+
+    /// Entrega 9: la parte entra en la categoría elegida para su grupo, tanto al bajar
+    /// como al aplicar las pendientes; sin elección, en «Otros gastos».
+    #[test]
+    fn la_parte_entra_en_la_categoria_elegida_para_su_grupo() {
+        let mut l = libro("categoria");
+        let c = cuenta(&mut l, "USD");
+        l.sync.elegir_cuenta("g1", &c).unwrap();
+        l.sync.elegir_categoria("g1", "gasto:transporte").unwrap();
+        l.sync.elegir_categoria("g2", "gasto:salud").unwrap();
+        let p = pagina(
+            vec![
+                evento("e-100", 1, "g1", "10.00"),
+                evento("e-101", 2, "g2", "15.00"),
+                evento("e-102", 3, "g3", "20.00"),
+            ],
+            3,
+            false,
+        );
+        let lote = ok(armar_lote(&l.casos, &l.sync, &p, 0, AHORA));
+        l.sync.guardar_lote(&lote).unwrap();
+        // g2 y g3 no tienen cuenta: quedan pendientes y se aplican al elegirla.
+        l.sync.elegir_cuenta("g2", &c).unwrap();
+        l.sync.elegir_cuenta("g3", &c).unwrap();
+        for g in ["g2", "g3"] {
+            let lote = ok(aplicar_pendientes_del_grupo(&l.casos, &l.sync, g, &c));
+            l.sync.guardar_lote(&lote).unwrap();
+        }
+
+        let detalle = l.casos.detalle_cuenta(&c).unwrap();
+        let categoria = |id: &str| {
+            detalle
+                .movimientos
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.categoria.id.clone())
+                .expect("la parte se aplicó")
+        };
+        assert_eq!(categoria("e-100"), "gasto:transporte");
+        assert_eq!(categoria("e-101"), "gasto:salud");
+        assert_eq!(categoria("e-102"), "gasto:otros");
     }
 
     #[test]

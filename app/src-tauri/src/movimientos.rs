@@ -75,10 +75,7 @@ fn categorias(casos: &Mutex<CasosDeUso>) -> Result<Vec<CategoriaDto>, ErroresDto
         .map_err(ErroresDto::from)
 }
 
-fn buscar_categoria_dto(
-    casos: &Mutex<CasosDeUso>,
-    id: &str,
-) -> Result<CategoriaDto, ErroresDto> {
+fn buscar_categoria_dto(casos: &Mutex<CasosDeUso>, id: &str) -> Result<CategoriaDto, ErroresDto> {
     let lista = categorias(casos)?;
     lista
         .into_iter()
