@@ -93,6 +93,7 @@ Verificación completa (desde la raíz): `bash verificar-entrega3.sh` corre fmt,
 - Lee `app/AGENTS.md`: la versión de Next.js (16) tiene cambios incompatibles con lo que puedas conocer; consulta `app/node_modules/next/dist/docs/` antes de escribir código de Next.
 - `output: "export"`: no hay rutas de API, componentes de servidor ni server actions, porque la app instalada no tiene un servidor Node.
 - La carpeta `app/app/` es intencional (proyecto `app` + App Router `app`).
+- Sin estilos en línea: ningún atributo `style` ni bloque `<style>` (la CSP de producción no admite `'unsafe-inline'` en estilos y `npm run lint` lo prohíbe con `react/forbid-dom-props`). Los estilos van en clases de Tailwind o en `app/app/globals.css`; los campos de formulario usan la clase global `.campo` (con `.campo-borde-fuerte` para el borde claro más marcado) y los colores salen de variables CSS según `data-tema` del contenedor raíz. Para un valor dinámico (p. ej. una barra de avance) usa un elemento nativo (`<progress>`) o clases por estado, no `style`. `bash scripts/verificar-sin-estilos-en-linea.sh --build` lo comprueba también en `app/out/` tras compilar.
 - La especificación prohíbe la telemetría (RNF-02): `npx next telemetry disable` una vez por máquina.
 
 ## Datos locales

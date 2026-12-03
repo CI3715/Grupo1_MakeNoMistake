@@ -49,6 +49,7 @@ export default function Home() {
 
   return (
     <div
+      data-tema={modoOscuro ? 'oscuro' : 'claro'}
       className={`flex h-screen overflow-hidden ${
         modoOscuro ? 'bg-[#0B0F17] text-white' : 'bg-slate-50 text-slate-900'
       }`}

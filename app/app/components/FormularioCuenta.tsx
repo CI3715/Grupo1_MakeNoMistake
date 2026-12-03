@@ -45,9 +45,6 @@ export const FormularioCuenta: React.FC<FormularioCuentaProps> = ({
     onCrear({ nombre, tipo, moneda, saldo_inicial: normalizarDecimal(saldoInicial) });
   };
 
-  const estiloInput = modoOscuro
-    ? { backgroundColor: '#0F1420', color: '#ffffff', borderColor: '#374151', colorScheme: 'dark' }
-    : { backgroundColor: '#ffffff', color: '#0f172a', borderColor: '#d1d5db', colorScheme: 'light' };
 
   const textLabel = modoOscuro ? 'text-gray-300' : 'text-gray-700';
 
@@ -75,8 +72,7 @@ export const FormularioCuenta: React.FC<FormularioCuentaProps> = ({
             placeholder="Ej. Cartera, Cuenta Banesco"
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
-            style={estiloInput}
-            className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none transition"
+            className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none transition"
           />
           {errorMap.nombre && <p className="text-rose-400 text-[11px] mt-1">{errorMap.nombre}</p>}
         </div>
@@ -89,8 +85,7 @@ export const FormularioCuenta: React.FC<FormularioCuentaProps> = ({
             <select
               value={tipo}
               onChange={(e) => setTipo(e.target.value)}
-              style={estiloInput}
-              className="w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer transition"
+              className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer transition"
             >
               <option value="efectivo">Efectivo</option>
               <option value="banco">Banco</option>
@@ -106,8 +101,7 @@ export const FormularioCuenta: React.FC<FormularioCuentaProps> = ({
             <select
               value={moneda}
               onChange={(e) => setMoneda(e.target.value)}
-              style={estiloInput}
-              className="w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer transition"
+              className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer transition"
             >
               {monedas.map((m) => (
                 <option key={m.codigo} value={m.codigo}>
@@ -128,8 +122,7 @@ export const FormularioCuenta: React.FC<FormularioCuentaProps> = ({
             placeholder="0.00"
             value={saldoInicial}
             onChange={(e) => setSaldoInicial(e.target.value)}
-            style={estiloInput}
-            className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none transition"
+            className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none transition"
           />
           {errorMap.saldo_inicial && <p className="text-rose-400 text-[11px] mt-1">{errorMap.saldo_inicial}</p>}
         </div>

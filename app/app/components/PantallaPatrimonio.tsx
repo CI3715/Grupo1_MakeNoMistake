@@ -114,9 +114,6 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
 
   const bgCard = modoOscuro ? 'bg-[#151C28] border-gray-800 text-white' : 'bg-white border-gray-200 text-slate-900';
 
-  const estiloInput = modoOscuro
-    ? { backgroundColor: '#0F1420', color: '#ffffff', borderColor: '#374151', colorScheme: 'dark' }
-    : { backgroundColor: '#ffffff', color: '#0f172a', borderColor: '#d1d5db', colorScheme: 'light' };
 
   return (
     <div className="w-full space-y-6">
@@ -138,8 +135,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
             value={fechaConsulta}
             max={fechaHoyLocal()}
             onChange={(e) => setFechaConsulta(e.target.value)}
-            style={estiloInput}
-            className="border px-3 py-1.5 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
+            className="campo campo-borde-fuerte min-w-[100px] shrink-0 border px-3 py-1.5 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none"
           />
         </div>
       </div>
@@ -166,8 +162,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
             id="moneda-base"
             value={monedaBase}
             onChange={(e) => handleCambiarMonedaBase(e.target.value)}
-            style={estiloInput}
-            className="border px-3 py-1.5 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
+            className="campo campo-borde-fuerte border px-3 py-1.5 rounded-xl text-xs font-medium focus:ring-2 focus:ring-purple-500 focus:outline-none cursor-pointer"
           >
             {monedas.map((m) => (
               <option key={m.codigo} value={m.codigo}>
@@ -205,8 +200,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
                   maxLength={5}
                   value={nuevaMoneda.codigo}
                   onChange={(e) => setNuevaMoneda({ ...nuevaMoneda, codigo: e.target.value.toUpperCase() })}
-                  style={estiloInput}
-                  className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                  className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
                   placeholder="Ej. VES, BTC"
                 />
                 {erroresFormMoneda.codigo && <span className="text-[11px] text-rose-400 mt-1 block">{erroresFormMoneda.codigo}</span>}
@@ -221,8 +215,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
                   type="text"
                   value={nuevaMoneda.nombre}
                   onChange={(e) => setNuevaMoneda({ ...nuevaMoneda, nombre: e.target.value })}
-                  style={estiloInput}
-                  className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                  className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
                   placeholder="Ej. Bolívar Soberano"
                 />
                 {erroresFormMoneda.nombre && <span className="text-[11px] text-rose-400 mt-1 block">{erroresFormMoneda.nombre}</span>}
@@ -238,8 +231,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
                     type="text"
                     value={nuevaMoneda.simbolo}
                     onChange={(e) => setNuevaMoneda({ ...nuevaMoneda, simbolo: e.target.value })}
-                    style={estiloInput}
-                    className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                    className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
                     placeholder="Ej. Bs."
                   />
                   {erroresFormMoneda.simbolo && <span className="text-[11px] text-rose-400 mt-1 block">{erroresFormMoneda.simbolo}</span>}
@@ -254,8 +246,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
                     inputMode="numeric"
                     value={nuevaMoneda.decimales}
                     onChange={(e) => setNuevaMoneda({ ...nuevaMoneda, decimales: e.target.value })}
-                    style={estiloInput}
-                    className="w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                    className="campo campo-borde-fuerte w-full border px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
                   />
                   {erroresFormMoneda.decimales && <span className="text-[11px] text-rose-400 mt-1 block">{erroresFormMoneda.decimales}</span>}
                 </div>
@@ -265,7 +256,11 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
                 <button
                   type="button"
                   onClick={() => setMostrarCrearMoneda(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-gray-700 hover:bg-gray-800 text-white cursor-pointer"
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                    modoOscuro
+                      ? 'border-gray-700 hover:bg-gray-800 text-white'
+                      : 'border-gray-300 hover:bg-gray-100 text-slate-700'
+                  }`}
                 >
                   Cancelar
                 </button>

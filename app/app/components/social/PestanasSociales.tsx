@@ -49,8 +49,7 @@ export function PestanasSociales<C extends string>({
       <div
         role="tablist"
         aria-label={etiqueta}
-        className={`mb-4 grid gap-1 rounded-xl border p-1 ${tema.interior}`}
-        style={{ gridTemplateColumns: `repeat(${pestanas.length}, minmax(0, 1fr))` }}
+        className={`mb-4 grid grid-flow-col auto-cols-fr gap-1 rounded-xl border p-1 ${tema.interior}`}
       >
         {pestanas.map((p, i) => (
           <button
