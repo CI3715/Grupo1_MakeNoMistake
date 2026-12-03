@@ -94,6 +94,7 @@ pub fn run() {
             movimientos::registrar_movimiento,
             movimientos::corregir_movimiento,
             movimientos::previsualizar_movimiento,
+            movimientos::sugerir_categoria,
             movimientos::listar_categorias,
             movimientos::listar_arbol_categorias,
             movimientos::crear_categoria,

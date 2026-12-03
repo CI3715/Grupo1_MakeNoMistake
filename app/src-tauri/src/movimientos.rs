@@ -14,7 +14,7 @@ use crate::EstadoCasosDeUso;
 use crate::cuentas::bloquear;
 use crate::dto::{
     CategoriaDto, CorreccionDto, DetalleCuentaDto, ErroresDto, MovimientoDto, NuevaCategoriaDto,
-    NuevoMovimientoDto, PrevisualizacionDto,
+    NuevoMovimientoDto, PrevisualizacionDto, SugerenciaCategoriaDto, SugerirCategoriaDto,
 };
 
 fn registrar(
@@ -41,6 +41,16 @@ fn previsualizar(
     bloquear(casos)
         .previsualizar_movimiento(datos.into())
         .map(PrevisualizacionDto::from)
+        .map_err(ErroresDto::from)
+}
+
+fn sugerir(
+    casos: &Mutex<CasosDeUso>,
+    datos: SugerirCategoriaDto,
+) -> Result<Option<SugerenciaCategoriaDto>, ErroresDto> {
+    bloquear(casos)
+        .sugerir_categoria(&datos.nota)
+        .map(|sugerencia| sugerencia.map(SugerenciaCategoriaDto::from))
         .map_err(ErroresDto::from)
 }
 
@@ -75,10 +85,7 @@ fn categorias(casos: &Mutex<CasosDeUso>) -> Result<Vec<CategoriaDto>, ErroresDto
         .map_err(ErroresDto::from)
 }
 
-fn buscar_categoria_dto(
-    casos: &Mutex<CasosDeUso>,
-    id: &str,
-) -> Result<CategoriaDto, ErroresDto> {
+fn buscar_categoria_dto(casos: &Mutex<CasosDeUso>, id: &str) -> Result<CategoriaDto, ErroresDto> {
     let lista = categorias(casos)?;
     lista
         .into_iter()
@@ -135,6 +142,16 @@ pub fn previsualizar_movimiento(
     datos: NuevoMovimientoDto,
 ) -> Result<PrevisualizacionDto, ErroresDto> {
     previsualizar(&estado, datos)
+}
+
+/// Sugiere una categoría de gasto a partir de la nota, sin guardar nada.
+/// Responde `null` si ninguna regla coincide (no se adivina «Otros gastos»).
+#[tauri::command]
+pub fn sugerir_categoria(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: SugerirCategoriaDto,
+) -> Result<Option<SugerenciaCategoriaDto>, ErroresDto> {
+    sugerir(&estado, datos)
 }
 
 /// Lista las categorías de fábrica y las creadas por la persona.

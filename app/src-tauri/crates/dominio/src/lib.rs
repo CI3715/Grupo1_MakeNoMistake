@@ -6,8 +6,10 @@
 //! [`Campo`], [`ErrorDominio`], [`MonedaCreada`], [`Tasa`], [`TasaRegistrada`], [`MonedaBase`],
 //! [`ConsolidacionSaldo`], [`DetalleConsolidacion`].
 
+pub mod diccionario;
 pub mod division;
 pub mod presupuestos;
+pub mod sugerencias;
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -1425,7 +1427,10 @@ fn categoria_de_gasto_para_limite(
     errores: &mut Vec<ErrorDominio>,
 ) {
     match categorias_existentes.iter().find(|c| c.id == id_categoria) {
-        None => errores.push(ErrorDominio::nuevo(Campo::Categoria, "La categoría no existe")),
+        None => errores.push(ErrorDominio::nuevo(
+            Campo::Categoria,
+            "La categoría no existe",
+        )),
         Some(c) if c.tipo != TipoMovimiento::Gasto => errores.push(ErrorDominio::nuevo(
             Campo::Categoria,
             "Solo las categorías de gasto pueden tener un límite",

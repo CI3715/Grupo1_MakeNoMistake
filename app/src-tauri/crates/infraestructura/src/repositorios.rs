@@ -5,8 +5,8 @@ use aplicacion::proyector::{
     proyectar_movimiento, proyectar_tasa, tasa_eliminada,
 };
 use aplicacion::puertos::{
-    CategoriaProyectada, CuentaProyectada, ErrorRepositorio, EventoRegistrado, MonedaProyectada,
-    MovimientoProyectado, RepositorioEventos, ResultadoGuardado, TasaProyectada,
+    CategoriaProyectada, CuentaProyectada, ErrorRepositorio, EventoRegistrado, GastoParaSugerencia,
+    MonedaProyectada, MovimientoProyectado, RepositorioEventos, ResultadoGuardado, TasaProyectada,
 };
 use aplicacion::unidades;
 use dominio::Moneda;
@@ -437,6 +437,37 @@ impl RepositorioEventos for RepositorioEventosSqlite {
                 })
             })
             .collect()
+    }
+
+    fn gastos_con_nota(&self) -> Result<Vec<GastoParaSugerencia>, ErrorRepositorio> {
+        let conn = self.conn.lock().map_err(error_repo)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT m.categoria_id, m.nota
+                 FROM movimientos m
+                 WHERE m.tipo = 'egreso'
+                   AND m.estado = 'vigente'
+                   AND m.nota IS NOT NULL
+                   AND TRIM(m.nota) <> ''
+                   AND NOT EXISTS (
+                       SELECT 1 FROM eventos e
+                       WHERE e.id = m.evento_origen AND e.tipo = ?1
+                   )
+                 ORDER BY m.rowid ASC",
+            )
+            .map_err(error_repo)?;
+        let filas = stmt
+            .query_map(
+                [aplicacion::casos_de_uso::TIPO_GASTO_DE_GRUPO_APLICADO],
+                |fila| {
+                    Ok(GastoParaSugerencia {
+                        categoria_id: fila.get(0)?,
+                        nota: fila.get(1)?,
+                    })
+                },
+            )
+            .map_err(error_repo)?;
+        filas.collect::<Result<Vec<_>, _>>().map_err(error_repo)
     }
 
     fn listar_monedas_propias(&self) -> Result<Vec<MonedaProyectada>, ErrorRepositorio> {
