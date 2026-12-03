@@ -44,8 +44,8 @@ pub use proyector::{
 };
 pub use puertos::{
     CategoriaProyectada, CuentaProyectada, DispositivoOrigen, ErrorRepositorio, EventoRegistrado,
-    GeneradorIdentificadores, MonedaProyectada, MovimientoProyectado, Reloj, RepositorioEventos,
-    ResultadoGuardado, TasaProyectada,
+    GastoParaSugerencia, GeneradorIdentificadores, MonedaProyectada, MovimientoProyectado, Reloj,
+    RepositorioEventos, ResultadoGuardado, TasaProyectada,
 };
 pub use respaldo::{
     Cifrador, EncabezadoExportacion, ErrorRespaldo, LARGO_MINIMO_FRASE, MARCA_FORMATO,
@@ -63,7 +63,7 @@ pub use transporte_memoria::{DestinoEnMemoria, TransporteEnMemoria};
 pub use vistas::{
     CategoriaListada, CategoriaResumen, ComposicionVista, CuentaListada, DetalleCuentaVista,
     ListaCuentas, MonedaDto, MovimientoListado, ParFaltanteVista, PatrimonioVista,
-    PrevisualizacionMovimiento, Subtotal, TasaListada, TasaUsadaVista,
+    PrevisualizacionMovimiento, Subtotal, SugerenciaCategoriaVista, TasaListada, TasaUsadaVista,
 };
 
 pub use casos_de_uso::{LimiteListado, NuevoLimite};

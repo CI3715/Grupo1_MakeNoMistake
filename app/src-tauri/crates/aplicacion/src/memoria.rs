@@ -7,9 +7,10 @@
 use crate::proyector;
 use crate::puertos::{
     CategoriaProyectada, CuentaProyectada, DispositivoOrigen, ErrorRepositorio, EventoRegistrado,
-    GeneradorIdentificadores, MonedaProyectada, MovimientoProyectado, Reloj, RepositorioEventos,
-    ResultadoGuardado, TasaProyectada,
+    GastoParaSugerencia, GeneradorIdentificadores, MonedaProyectada, MovimientoProyectado, Reloj,
+    RepositorioEventos, ResultadoGuardado, TasaProyectada,
 };
+use std::collections::HashSet;
 
 /// Convierte un error de la capa de aplicación en un error de repositorio.
 fn error_repo(e: crate::errores::ErrorAplicacion) -> ErrorRepositorio {
@@ -31,6 +32,9 @@ pub struct RepositorioEnMemoria {
     monedas: Vec<MonedaProyectada>,
     tasas: Vec<TasaProyectada>,
     moneda_base: Option<String>,
+    /// Movimientos que vinieron de una parte de gasto de grupo: no alimentan la
+    /// sugerencia de categoría.
+    ids_de_grupo: HashSet<String>,
 }
 
 impl RepositorioEnMemoria {
@@ -165,6 +169,9 @@ impl RepositorioEnMemoria {
                 }
             }
             let cuenta_id = movimiento.cuenta_id.clone();
+            if evento.tipo == crate::casos_de_uso::TIPO_GASTO_DE_GRUPO_APLICADO {
+                self.ids_de_grupo.insert(movimiento.id.clone());
+            }
             self.movimientos.push(movimiento);
             self.recalcular_saldo(&cuenta_id)?;
         }
@@ -240,6 +247,25 @@ impl RepositorioEventos for RepositorioEnMemoria {
         Ok(self.movimientos.clone())
     }
 
+    fn gastos_con_nota(&self) -> Result<Vec<GastoParaSugerencia>, ErrorRepositorio> {
+        Ok(self
+            .movimientos
+            .iter()
+            .filter(|m| m.tipo == "egreso" && m.estado == "vigente")
+            .filter(|m| !self.ids_de_grupo.contains(&m.id))
+            .filter_map(|m| {
+                let nota = m.nota.as_deref()?.trim();
+                if nota.is_empty() {
+                    return None;
+                }
+                Some(GastoParaSugerencia {
+                    categoria_id: m.categoria_id.clone(),
+                    nota: nota.to_string(),
+                })
+            })
+            .collect())
+    }
+
     fn listar_monedas_propias(&self) -> Result<Vec<MonedaProyectada>, ErrorRepositorio> {
         Ok(self.monedas.clone())
     }
@@ -259,6 +285,7 @@ impl RepositorioEventos for RepositorioEnMemoria {
         self.monedas.clear();
         self.tasas.clear();
         self.moneda_base = None;
+        self.ids_de_grupo.clear();
 
         let eventos = self.eventos.clone();
         for evento in &eventos {

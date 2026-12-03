@@ -6,9 +6,11 @@
 //! [`Campo`], [`ErrorDominio`], [`MonedaCreada`], [`Tasa`], [`TasaRegistrada`], [`MonedaBase`],
 //! [`ConsolidacionSaldo`], [`DetalleConsolidacion`].
 
+pub mod diccionario;
 pub mod division;
 pub mod informes;
 pub mod presupuestos;
+pub mod sugerencias;
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;

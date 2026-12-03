@@ -83,6 +83,19 @@ pub struct CategoriaProyectada {
     pub id_padre: Option<String>,
 }
 
+/// Movimiento vigente con nota que alimenta el motor de sugerencias (Entrega 9).
+///
+/// Es una lectura ligera de la proyección: no incluye montos ni fechas porque la
+/// sugerencia solo compara categorías y notas. `orden` no viaja en la fila: la
+/// posición en el vector es el orden de registro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GastoParaSugerencia {
+    /// Categoría confirmada del gasto.
+    pub categoria_id: String,
+    /// Nota original, no vacía.
+    pub nota: String,
+}
+
 /// Fila de la proyección materializada `movimientos` (modelo de lectura).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MovimientoProyectado {
@@ -179,6 +192,10 @@ pub trait RepositorioEventos: Send {
 
     /// Lectura de la proyección `movimientos`, en orden de registro.
     fn listar_movimientos(&self) -> Result<Vec<MovimientoProyectado>, ErrorRepositorio>;
+
+    /// Gastos vigentes con nota que alimentan la sugerencia de categoría, en orden
+    /// de registro. Excluye ingresos, movimientos sin nota y partes de grupo.
+    fn gastos_con_nota(&self) -> Result<Vec<GastoParaSugerencia>, ErrorRepositorio>;
 
     /// Lectura de la proyección `monedas_propias`, en orden de creación.
     fn listar_monedas_propias(&self) -> Result<Vec<MonedaProyectada>, ErrorRepositorio>;

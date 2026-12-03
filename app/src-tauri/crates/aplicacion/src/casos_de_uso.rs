@@ -9,8 +9,10 @@ use dominio::{
     Ajuste, Campo, Categoria, Cuenta, CuentaCreada, DECIMALES_MAXIMOS, ErrorDominio,
     EstadoMovimiento, Moneda, Monto, Movimiento, MovimientoCorregido, MovimientoRegistrado,
     TipoCuenta, TipoMovimiento, calcular_saldo_y_composicion, categorias_de_fabrica,
-    corregir_movimiento, crear_categoria, crear_moneda, registrar_movimiento_con_monedas,
-    saldo_resultante,
+    corregir_movimiento, crear_categoria, crear_moneda,
+    diccionario::DICCIONARIO_DE_FABRICA,
+    registrar_movimiento_con_monedas, saldo_resultante,
+    sugerencias::{self, UsoDeCategoria},
 };
 
 use crate::categorias::id_categoria_canonico;
@@ -22,11 +24,13 @@ use crate::proyector::{
 };
 use crate::puertos::{
     DispositivoOrigen, EventoRegistrado, GeneradorIdentificadores, Reloj, RepositorioEventos,
+    ResultadoGuardado,
 };
 use crate::vistas::{
     CategoriaListada, CategoriaResumen, ComposicionVista, CuentaListada, CuentaPatrimonioVista,
     DetalleCuentaVista, ListaCuentas, MonedaDto, MovimientoListado, ParFaltanteVista,
-    PatrimonioVista, PrevisualizacionMovimiento, Subtotal, TasaListada, TasaUsadaVista,
+    PatrimonioVista, PrevisualizacionMovimiento, Subtotal, SugerenciaCategoriaVista, TasaListada,
+    TasaUsadaVista,
 };
 
 /// Identificador de tipo para los eventos de creación de cuenta.
@@ -271,11 +275,23 @@ pub enum ResultadoAplicar {
     YaAplicada,
 }
 
+/// Datos derivados que la sugerencia reutiliza entre pulsaciones de tecla.
+///
+/// Se calcula una vez a partir de las proyecciones y se descarta en cuanto el
+/// libro cambia (cualquier evento nuevo invalida la caché).
+struct IndiceSugerencias {
+    historial: Vec<UsoDeCategoria>,
+    categorias: Vec<Categoria>,
+    archivadas: HashSet<String>,
+}
+
 pub struct CasosDeUso {
     repositorio: Box<dyn RepositorioEventos>,
     reloj: Box<dyn Reloj>,
     ids: Box<dyn GeneradorIdentificadores>,
     dispositivo: Box<dyn DispositivoOrigen>,
+    /// Caché de solo lectura para `sugerir_categoria`; `None` cuando hay que rearmarla.
+    indice_sugerencias: Option<IndiceSugerencias>,
 }
 
 impl CasosDeUso {
@@ -291,6 +307,7 @@ impl CasosDeUso {
             reloj,
             ids,
             dispositivo,
+            indice_sugerencias: None,
         }
     }
 
@@ -345,7 +362,7 @@ impl CasosDeUso {
             dispositivo_origen: self.dispositivo.id_dispositivo(),
             datos: codec::serializar_moneda_creada(&evento_dominio),
         };
-        self.repositorio.guardar(&evento)?;
+        self.guardar_evento(&evento)?;
         Ok(moneda_a_dto(moneda))
     }
 
@@ -400,7 +417,7 @@ impl CasosDeUso {
     ) -> Result<InformeFusion, ErrorAplicacion> {
         let locales = self.repositorio.listar()?;
         let informe = fusion::fusionar(&locales, entrantes);
-        self.repositorio.guardar_lote(&informe.nuevos)?;
+        self.guardar_lote(&informe.nuevos)?;
         Ok(informe)
     }
 
@@ -467,7 +484,7 @@ impl CasosDeUso {
                     dispositivo_origen: self.dispositivo.id_dispositivo(),
                     datos: codec::serializar(&evento_dominio),
                 };
-                self.repositorio.guardar(&evento)?;
+                self.guardar_evento(&evento)?;
 
                 Ok(CuentaListada {
                     id: evento_dominio.id.clone(),
@@ -522,6 +539,88 @@ impl CasosDeUso {
             .collect())
     }
 
+    /// Sugiere una categoría de gasto para una nota (Entrega 9, RF-INF-06).
+    ///
+    /// Es una consulta derivada del libro: no crea eventos ni escribe nada. Si
+    /// ninguna regla coincide devuelve `None`; nunca se adivina «Otros gastos».
+    /// El historial se arma solo con gastos vigentes, manuales y con nota.
+    pub fn sugerir_categoria(
+        &mut self,
+        nota: &str,
+    ) -> Result<Option<SugerenciaCategoriaVista>, ErrorAplicacion> {
+        if self.indice_sugerencias.is_none() {
+            self.indice_sugerencias = Some(self.armar_indice_sugerencias()?);
+        }
+        let indice = self
+            .indice_sugerencias
+            .as_ref()
+            .expect("la caché se acaba de armar");
+
+        Ok(sugerencias::sugerir_categoria(
+            nota,
+            &indice.historial,
+            &indice.categorias,
+            &indice.archivadas,
+            DICCIONARIO_DE_FABRICA,
+        )
+        .map(|sugerencia| SugerenciaCategoriaVista {
+            categoria_id: sugerencia.categoria_id,
+            ruta: sugerencia.ruta,
+            motivo: sugerencia.motivo,
+            origen: sugerencia.origen.como_texto().to_string(),
+        }))
+    }
+
+    /// Arma la caché de sugerencias con las proyecciones del repositorio.
+    ///
+    /// Se apoya en `listar_categorias` y `gastos_con_nota`, que ya mantienen los
+    /// adaptadores: no vuelve a leer ni a decodificar el libro de eventos. Las
+    /// categorías de fábrica se mezclan con las proyectadas para que la base
+    /// completa exista también en los libros en memoria de las pruebas.
+    fn armar_indice_sugerencias(&self) -> Result<IndiceSugerencias, ErrorAplicacion> {
+        let proyectadas = self.repositorio.listar_categorias()?;
+        let mut categorias = categorias_de_fabrica();
+        let mut archivadas = HashSet::new();
+
+        for proyectada in proyectadas {
+            if proyectada.estado != "activa" {
+                archivadas.insert(proyectada.id.clone());
+            }
+            let tipo = if proyectada.tipo == "ingreso" {
+                TipoMovimiento::Ingreso
+            } else {
+                TipoMovimiento::Gasto
+            };
+            let id_padre = proyectada.id_padre;
+            if let Some(categoria) = categorias.iter_mut().find(|c| c.id == proyectada.id) {
+                categoria.nombre = proyectada.nombre;
+                categoria.id_padre = id_padre;
+            } else {
+                categorias.push(Categoria {
+                    id: proyectada.id,
+                    nombre: proyectada.nombre,
+                    tipo,
+                    de_fabrica: proyectada.es_fabrica,
+                    id_padre,
+                });
+            }
+        }
+
+        let historial = self
+            .repositorio
+            .gastos_con_nota()?
+            .into_iter()
+            .enumerate()
+            .map(|(orden, gasto)| UsoDeCategoria::nuevo(gasto.nota, gasto.categoria_id, orden))
+            .collect();
+
+        Ok(IndiceSugerencias {
+            historial,
+            categorias,
+            archivadas,
+        })
+    }
+
     /// Crea una categoría personalizada validando unicidad por tipo (sin distinguir mayúsculas)
     /// y persiste el evento `CategoriaCreada`.
     pub fn crear_categoria(
@@ -557,7 +656,7 @@ impl CasosDeUso {
                     dispositivo_origen: self.dispositivo.id_dispositivo(),
                     datos: codec::serializar_categoria(&ev),
                 };
-                self.repositorio.guardar(&evento)?;
+                self.guardar_evento(&evento)?;
 
                 Ok(CategoriaListada {
                     id: cat.id,
@@ -917,6 +1016,24 @@ impl CasosDeUso {
         })
     }
 
+    /// Guarda un evento e invalida la caché de sugerencias.
+    ///
+    /// Todas las escrituras del libro pasan por aquí, de modo que la caché nunca
+    /// puede quedar desfasada aunque se añada un caso de uso nuevo.
+    fn guardar_evento(
+        &mut self,
+        evento: &EventoRegistrado,
+    ) -> Result<ResultadoGuardado, ErrorAplicacion> {
+        self.indice_sugerencias = None;
+        Ok(self.repositorio.guardar(evento)?)
+    }
+
+    /// Guarda un lote (importación o sincronización) e invalida la caché.
+    fn guardar_lote(&mut self, eventos: &[EventoRegistrado]) -> Result<(), ErrorAplicacion> {
+        self.indice_sugerencias = None;
+        Ok(self.repositorio.guardar_lote(eventos)?)
+    }
+
     fn guardar_evento_de_categoria(
         &mut self,
         tipo: &str,
@@ -929,7 +1046,7 @@ impl CasosDeUso {
             dispositivo_origen: self.dispositivo.id_dispositivo(),
             datos,
         };
-        self.repositorio.guardar(&evento)?;
+        self.guardar_evento(&evento)?;
         Ok(())
     }
 
@@ -1015,7 +1132,7 @@ impl CasosDeUso {
                     dispositivo_origen: self.dispositivo.id_dispositivo(),
                     datos: codec::serializar_movimiento(&ev_dom),
                 };
-                self.repositorio.guardar(&evento)?;
+                self.guardar_evento(&evento)?;
 
                 // Detectar cruces de presupuesto (RF-PRE-03): no bloqueante y una sola vez por cruce.
                 let avisos = if !estado.limites.is_empty() && ev_dom.tipo == TipoMovimiento::Gasto {
@@ -1072,7 +1189,7 @@ impl CasosDeUso {
         let Some(evento) = self.preparar_parte_de_grupo(datos)? else {
             return Ok(ResultadoAplicar::YaAplicada);
         };
-        Ok(match self.repositorio.guardar(&evento)? {
+        Ok(match self.guardar_evento(&evento)? {
             crate::puertos::ResultadoGuardado::Guardado => ResultadoAplicar::Aplicada,
             crate::puertos::ResultadoGuardado::YaExistia => ResultadoAplicar::YaAplicada,
         })
@@ -1220,7 +1337,7 @@ impl CasosDeUso {
             dispositivo_origen: self.dispositivo.id_dispositivo(),
             datos: codec::serializar_correccion(&ev_corr),
         };
-        self.repositorio.guardar(&evento)?;
+        self.guardar_evento(&evento)?;
 
         let orig = estado
             .movimientos
@@ -1655,7 +1772,7 @@ impl CasosDeUso {
             dispositivo_origen: self.dispositivo.id_dispositivo(),
             datos: codec::serializar_tasa(&ev),
         };
-        self.repositorio.guardar(&evento)?;
+        self.guardar_evento(&evento)?;
 
         let decs = estado
             .monedas
@@ -1696,7 +1813,7 @@ impl CasosDeUso {
             dispositivo_origen: self.dispositivo.id_dispositivo(),
             datos: codec::serializar_tasa_eliminada(id_limpio),
         };
-        self.repositorio.guardar(&evento)?;
+        self.guardar_evento(&evento)?;
         Ok(())
     }
 
@@ -1752,7 +1869,7 @@ impl CasosDeUso {
             dispositivo_origen: self.dispositivo.id_dispositivo(),
             datos: codec::serializar_moneda_base_cambiada(&base_limpia),
         };
-        self.repositorio.guardar(&evento)?;
+        self.guardar_evento(&evento)?;
         Ok(base_limpia)
     }
 

@@ -205,6 +205,23 @@ pub struct ParFaltanteVista {
     pub destino: String,
 }
 
+/// Categoría propuesta mientras se escribe la nota de un gasto (RF-INF-06).
+///
+/// Es una consulta derivada del libro: no representa un movimiento ni un evento
+/// y no se guarda. `origen` dice qué regla decidió: `historial_exacto`,
+/// `historial_palabras` o `diccionario`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SugerenciaCategoriaVista {
+    /// Categoría o subcategoría propuesta.
+    pub categoria_id: String,
+    /// Ruta lista para mostrar, por ejemplo `Alimentación › Mercado`.
+    pub ruta: String,
+    /// Motivo legible para la persona.
+    pub motivo: String,
+    /// Regla que decidió la sugerencia.
+    pub origen: String,
+}
+
 /// Vista consolidada del patrimonio del usuario a una fecha de consulta (RF-CAM-04).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PatrimonioVista {
