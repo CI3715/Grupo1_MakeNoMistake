@@ -637,3 +637,51 @@ export const IconoCategorias: React.FC<IconoProps> = ({
     <line x1="7" y1="7" x2="7.01" y2="7" />
   </svg>
 );
+
+/** Medidor: presupuestos mensuales (Entrega 9). */
+export const IconoPresupuesto: React.FC<IconoProps> = ({
+  className = 'w-4 h-4',
+  size,
+  strokeWidth = 1.75,
+  'aria-hidden': ariaHidden = true,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden={ariaHidden}
+  >
+    <path d="m12 14 4-4" />
+    <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+  </svg>
+);
+
+/** Gráfico circular: gasto por categoría (Entrega 9). */
+export const IconoGastoCategoria: React.FC<IconoProps> = ({
+  className = 'w-4 h-4',
+  size,
+  strokeWidth = 1.75,
+  'aria-hidden': ariaHidden = true,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden={ariaHidden}
+  >
+    <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+    <path d="M22 12A10 10 0 0 0 12 2v10z" />
+  </svg>
+);
