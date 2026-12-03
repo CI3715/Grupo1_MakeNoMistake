@@ -455,6 +455,48 @@ where
     assert_eq!(repo.listar().expect("listar"), vec![buena]);
     assert_eq!(repo.listar_cuentas().expect("listar cuentas").len(), 1);
 
+    // Entrega 9: una parte de grupo se proyecta en la categoría elegida para su grupo; las
+    // partes de la Entrega 7, que no traen categoría, en «Otros gastos».
+    let mut repo = fabrica();
+    repo.guardar(&evento_de_prueba("cta", &datos_cuenta("c1", "Cartera")))
+        .expect("guardar cuenta");
+    for (id, cat, nombre) in [
+        ("cat-t", "gasto:transporte", "Transporte"),
+        ("cat-o", "gasto:otros", "Otros gastos"),
+    ] {
+        repo.guardar(&evento_de_tipo(
+            id,
+            "CategoriaCreada",
+            &datos_categoria(cat, nombre, "gasto", true),
+        ))
+        .expect("guardar categoría");
+    }
+    let parte = |evento: &str, categoria: &str| {
+        format!(
+            r#"{{"id_evento_servidor":"{evento}","id_grupo":"g1","id_gasto":"x-{evento}","id_cuenta":"c1","monto":"5.00","moneda":"VES","fecha":"2026-11-20","concepto":"Viaje · Cena","incluye_redondeo":false{categoria}}}"#
+        )
+    };
+    for (id, datos) in [
+        ("p1", parte("p1", r#","id_categoria":"gasto:transporte""#)),
+        ("p2", parte("p2", "")),
+    ] {
+        repo.guardar(&evento_de_tipo(id, "GastoDeGrupoAplicado", &datos))
+            .expect("guardar parte");
+    }
+    let categorias: Vec<(String, String)> = repo
+        .listar_movimientos()
+        .expect("listar movimientos")
+        .into_iter()
+        .map(|m| (m.id, m.categoria_id))
+        .collect();
+    assert_eq!(
+        categorias,
+        vec![
+            ("p1".to_string(), "gasto:transporte".to_string()),
+            ("p2".to_string(), "gasto:otros".to_string()),
+        ]
+    );
+
     bateria_monedas_y_tasas(&fabrica);
 }
 

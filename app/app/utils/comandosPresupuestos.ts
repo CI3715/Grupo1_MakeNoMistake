@@ -12,12 +12,16 @@ import * as simulacion from './simulacionPresupuestos';
  *   - `quitar_limite`   { id_categoria }                             → void
  *   - `listar_limites`                                               → LimiteDto[] (los vigentes este mes)
  *
- *  PROPUESTOS (Jhonn · T2 y T3; aún no existen en Rust). Esta interfaz ya los consume:
+ *  REALES (John · T2 y T3, en `informes.rs` y `categoria_grupo.rs`, registrados en `lib.rs`):
  *   - `avance_presupuestos_del_mes` { datos: { mes?: "AAAA-MM" } }   → AvancePresupuestoDto[]
  *        Envuelve `CasosDeUso::listar_avances_presupuestos` (motor de Angel). Sin `mes`, el en curso.
+ *        También trae `tasas_usadas`, que esta interfaz no usa.
  *   - `gasto_por_categoria` { datos: { desde, hasta, cuenta_id? } }  → InformeGastoCategoriaDto
+ *        El límite, el estado y el porcentaje de cada categoría solo llegan si `desde` y `hasta`
+ *        caen en el mismo mes (son los del mes entero y de todas las cuentas).
  *   - `categoria_del_grupo` { datos: { grupo_id } }                  → CategoriaGrupoDto
  *   - `elegir_categoria_grupo` { datos: { grupo_id, categoria_id } } → CategoriaGrupoDto
+ *        Rechaza categorías de ingreso, archivadas o inexistentes con el campo `categoria_id`.
  *
  * La interfaz no decide ninguna regla: envía, muestra lo que responde el núcleo y no suma ni
  * calcula porcentajes (INV-02, INV-03). Los montos llegan como texto ya formateado.
@@ -25,7 +29,7 @@ import * as simulacion from './simulacionPresupuestos';
  *
  * SIMULACIÓN: con `NEXT_PUBLIC_SIMULAR_PRESUPUESTOS=1` (solo desarrollo) TODOS estos comandos
  * responden `utils/simulacionPresupuestos.ts`, también los de límites, para que la pantalla sea
- * coherente mientras no estén los de Jhonn. Sin la variable se usan los comandos reales.
+ * coherente al maquetar sin Tauri. Sin la variable se usan los comandos reales.
  */
 
 const VALOR_SIMULACION = process.env.NEXT_PUBLIC_SIMULAR_PRESUPUESTOS ?? '';

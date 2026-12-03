@@ -134,6 +134,7 @@ fn las_partes_de_grupo_no_alimentan_el_historial() {
         fecha: "2026-11-20".to_string(),
         concepto: "farmacia".to_string(),
         incluye_redondeo: false,
+        categoria_id: None,
     })
     .unwrap();
 

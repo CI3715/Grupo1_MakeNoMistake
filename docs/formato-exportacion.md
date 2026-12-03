@@ -117,7 +117,7 @@ Bases de datos anteriores pueden tener correcciones con los mismos campos que `M
 
 ### `GastoDeGrupoAplicado`
 
-Tu parte de un gasto de grupo, aplicada a una de tus cuentas. **Resta** del saldo como un gasto (categoría «Otros gastos»). El `id` del evento es el del evento del servidor de grupos, para no aplicar dos veces la misma parte.
+Tu parte de un gasto de grupo, aplicada a una de tus cuentas. **Resta** del saldo como un gasto, en la categoría elegida para el grupo («Otros gastos» si no se eligió ninguna). El `id` del evento es el del evento del servidor de grupos, para no aplicar dos veces la misma parte.
 
 | Campo | Significado |
 |---|---|
@@ -129,6 +129,7 @@ Tu parte de un gasto de grupo, aplicada a una de tus cuentas. **Resta** del sald
 | `concepto` | «Grupo · Gasto». |
 | `id_grupo`, `id_gasto` | Grupo y gasto de origen. |
 | `incluye_redondeo` | `true` si tu parte absorbió el centavo de redondeo de la división. |
+| `id_categoria` | Categoría de gasto con la que entró (Entrega 9). Puede faltar en partes anteriores: entonces es `gasto:otros`. |
 
 ### `CategoriaCreada`
 

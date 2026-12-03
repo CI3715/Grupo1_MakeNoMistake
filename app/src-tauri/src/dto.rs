@@ -974,3 +974,51 @@ pub struct UsuarioDto {
     pub correo: String,
     pub fecha_alta: String,
 }
+
+// ---------- Entrega 9: informes y categoría de los grupos ----------
+//
+// El avance de los presupuestos y el informe de gasto por categoría viajan tal cual los
+// arma la aplicación (`AvancePresupuestoVista`, `InformeGastoCategoriaVista`): ya traen
+// los montos como texto. Los tipos de TypeScript están en `utils/comandosPresupuestos.ts`.
+
+/// `avance_presupuestos_del_mes`: sin `mes` (o vacío), el mes en curso.
+#[derive(Deserialize, Default)]
+pub struct ConsultaAvanceDto {
+    #[serde(default)]
+    pub mes: Option<String>,
+}
+
+/// `gasto_por_categoria`: rango `AAAA-MM-DD` (ambos incluidos) y, si se quiere, una cuenta.
+#[derive(Deserialize)]
+pub struct ConsultaGastoCategoriaDto {
+    #[serde(default)]
+    pub desde: String,
+    #[serde(default)]
+    pub hasta: String,
+    #[serde(default)]
+    pub cuenta_id: Option<String>,
+}
+
+/// `categoria_del_grupo`.
+#[derive(Deserialize)]
+pub struct ConsultaCategoriaGrupoDto {
+    #[serde(default)]
+    pub grupo_id: String,
+}
+
+/// `elegir_categoria_grupo`.
+#[derive(Deserialize)]
+pub struct ElegirCategoriaGrupoDto {
+    #[serde(default)]
+    pub grupo_id: String,
+    #[serde(default)]
+    pub categoria_id: String,
+}
+
+/// Categoría con la que entran las partes de un grupo. Sin elección, «gasto:otros».
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaGrupoDto {
+    pub grupo_id: String,
+    pub categoria_id: String,
+    pub es_por_defecto: bool,
+}

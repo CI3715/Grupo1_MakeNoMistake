@@ -1,10 +1,12 @@
 #[cfg(test)]
 mod autonomia;
 mod cambio_libro;
+mod categoria_grupo;
 mod cuentas;
 mod dto;
 mod dto_sincronizacion;
 mod dto_social;
+mod informes;
 mod libros;
 mod movimientos;
 mod ping;
@@ -104,6 +106,10 @@ pub fn run() {
             movimientos::definir_limite,
             movimientos::quitar_limite,
             movimientos::listar_limites,
+            informes::avance_presupuestos_del_mes,
+            informes::gasto_por_categoria,
+            categoria_grupo::categoria_del_grupo,
+            categoria_grupo::elegir_categoria_grupo,
             movimientos::detalle_cuenta,
             tasas::registrar_tasa,
             tasas::eliminar_tasa,

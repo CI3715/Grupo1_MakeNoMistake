@@ -48,6 +48,7 @@ fn parte(evento: &str, cuenta_id: &str, monto: &str, moneda: &str) -> DatosParte
         fecha: "2026-11-20".to_string(),
         concepto: "Viaje a Mérida · Hotel".to_string(),
         incluye_redondeo: false,
+        categoria_id: None,
     }
 }
 

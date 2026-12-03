@@ -88,6 +88,10 @@ impl SincronizacionSqlite {
                     grupo_id  TEXT PRIMARY KEY,
                     cuenta_id TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS categoria_de_grupo (
+                    grupo_id     TEXT PRIMARY KEY,
+                    categoria_id TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS partes_pendientes (
                     evento_id        TEXT    PRIMARY KEY,
                     posicion         INTEGER NOT NULL,
@@ -164,6 +168,32 @@ impl SincronizacionSqlite {
             "INSERT INTO cuenta_de_grupo (grupo_id, cuenta_id) VALUES (?1, ?2)
              ON CONFLICT(grupo_id) DO UPDATE SET cuenta_id = excluded.cuenta_id",
             params![grupo_id, cuenta_id],
+        )
+        .map_err(error)?;
+        Ok(())
+    }
+
+    /// Categoría elegida para las partes del grupo (Entrega 9); `None` si no se eligió.
+    /// Se guarda solo en este dispositivo, como la cuenta (INV-16).
+    pub fn categoria_de_grupo(&self, grupo_id: &str) -> Result<Option<String>, ErrorRepositorio> {
+        self.leer(
+            "SELECT categoria_id FROM categoria_de_grupo WHERE grupo_id = ?1",
+            grupo_id,
+        )
+    }
+
+    /// Elige (o cambia) la categoría del grupo. Afecta solo a las partes que se apliquen
+    /// después: las ya aplicadas son eventos y no se reescriben (INV-04).
+    pub fn elegir_categoria(
+        &self,
+        grupo_id: &str,
+        categoria_id: &str,
+    ) -> Result<(), ErrorRepositorio> {
+        let conn = self.conn.lock().map_err(error)?;
+        conn.execute(
+            "INSERT INTO categoria_de_grupo (grupo_id, categoria_id) VALUES (?1, ?2)
+             ON CONFLICT(grupo_id) DO UPDATE SET categoria_id = excluded.categoria_id",
+            params![grupo_id, categoria_id],
         )
         .map_err(error)?;
         Ok(())
@@ -516,6 +546,19 @@ mod pruebas {
         assert!(l.sync.partes_pendientes().unwrap().is_empty());
         assert_eq!(movimientos(&l), 1);
         assert_eq!(saldo(&l), "166.67");
+    }
+
+    #[test]
+    fn la_categoria_del_grupo_se_guarda_y_se_puede_cambiar() {
+        let l = libro("categoria_grupo");
+        assert_eq!(l.sync.categoria_de_grupo("g1").unwrap(), None);
+        l.sync.elegir_categoria("g1", "gasto:transporte").unwrap();
+        l.sync.elegir_categoria("g1", "gasto:salud").unwrap();
+        assert_eq!(
+            l.sync.categoria_de_grupo("g1").unwrap().as_deref(),
+            Some("gasto:salud")
+        );
+        assert_eq!(l.sync.categoria_de_grupo("g2").unwrap(), None);
     }
 
     #[test]

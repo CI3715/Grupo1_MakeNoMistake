@@ -73,6 +73,7 @@ fn datos_parte(p: &ParteGenerada, cuenta_id: &str, moneda: &str) -> DatosParteDe
         fecha: "2026-11-20".to_string(),
         concepto: format!("Viaje a Mérida · {}", p.evento_id),
         incluye_redondeo: p.incluye_redondeo,
+        categoria_id: None,
     }
 }
 

@@ -114,7 +114,8 @@ pub fn proyectar_categoria(
     }))
 }
 
-/// Proyecta un `GastoDeGrupoAplicado` como un gasto en «Otros gastos» (Entrega 7).
+/// Proyecta un `GastoDeGrupoAplicado` como un gasto en su categoría (Entrega 7; la
+/// categoría elegida para el grupo llegó en la Entrega 9, y sin ella es «Otros gastos»).
 /// El id del movimiento es el id del evento del servidor.
 fn proyectar_gasto_de_grupo(
     evento: &EventoRegistrado,
@@ -133,7 +134,7 @@ fn proyectar_gasto_de_grupo(
         tipo: "egreso".to_string(),
         monto: campo("monto")?,
         fecha: campo("fecha")?,
-        categoria_id: "gasto:otros".to_string(),
+        categoria_id: crate::codec::categoria_de_parte(&v),
         nota: Some(campo("concepto")?),
         estado: "vigente".to_string(),
         reemplaza_a: None,
