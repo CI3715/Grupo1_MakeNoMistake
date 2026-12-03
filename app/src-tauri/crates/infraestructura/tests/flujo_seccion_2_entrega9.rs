@@ -1,19 +1,24 @@
-//! Entrega 9 · T5: prueba de extremo a extremo del flujo de la sección 2 contra SQLite real.
+//! Entrega 9 · T5: prueba de extremo a extremo del flujo completo de la sección 2.6 de la
+//! especificación («The Budget Flow») contra SQLite real.
 //!
-//! Recorre lo que hace una persona, con el mismo cableado que `src/lib.rs` y sin red (este
-//! crate no puede hacer HTTP: lo prohíbe `tests/arquitectura.rs`):
+//! Sigue los seis pasos del enunciado, en su orden, con el mismo cableado que `src/lib.rs`
+//! y sin red (este crate no puede hacer HTTP: lo prohíbe `tests/arquitectura.rs`). Parte de
+//! moneda base VES, tasa 1 USD = 887,00 VES del 01/11 y cuentas en VES y USD:
 //!
-//! 1. Moneda base VES, tasa 1 USD = 887,00 VES del 01/11, cuentas en VES y USD.
-//! 2. Subcategorías Mercado, Restaurantes y Delivery bajo Alimentación.
-//! 3. Límite de 60 000,00 Bs para Alimentación con umbral del 80 % (por defecto).
-//! 4. Los cuatro gastos del ejemplo de noviembre (sección 2.2.4): acumulado, porcentaje,
-//!    estado y aviso de cada paso (el aviso nunca bloquea el registro).
-//! 5. Avance del mes y gasto por categoría (con desglose y filtro por cuenta).
-//! 6. Una parte de un grupo cuya categoría elegida es Alimentación: cuenta en el
-//!    presupuesto y en el informe; la de otro grupo sin elección va a «Otros gastos».
-//! 7. Una corrección baja el gasto y el estado vuelve atrás; archivar una subcategoría con
-//!    gastos la deja en el informe marcada como archivada.
-//! 8. Al cerrar y reabrir el libro todo da lo mismo (las proyecciones se reconstruyen).
+//! 1. Subcategorías: Mercado, Restaurantes y Delivery bajo Alimentación.
+//! 2. Presupuesto: 60 000,00 Bs para Alimentación con umbral del 80 %.
+//! 3. Sugerencia: «mercado» → Alimentación › Mercado con su motivo, «farmacia» → Salud,
+//!    «regalo para ana» → nada. Se cambia una sugerencia antes de confirmar y la próxima
+//!    vez gana la elección del usuario.
+//! 4. Avance y avisos: los cuatro gastos del ejemplo (2.2.4), con el aviso al cruzar el 80 %
+//!    y al superar el límite, sin que ningún registro quede bloqueado.
+//! 5. Tasa de su fecha: la tasa del 20/11 (900,00) no cambia el avance.
+//! 6. Archivar: eliminar Delivery se rechaza; se archiva, deja de ofrecerse en el formulario
+//!    y en las sugerencias, y el informe de noviembre lo sigue mostrando.
+//!
+//! Además (resto de la sección 2): gasto por categoría con desglose y filtro por cuenta
+//! (2.3), partes de grupo en la categoría elegida para su grupo (2.1), una corrección
+//! (INV-04) y, al cerrar y reabrir el libro, el mismo resultado.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -166,7 +171,7 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
     );
     let mut libro = abrir(&archivo.0);
 
-    // 1. Moneda base, tasa y cuentas.
+    // Punto de partida: moneda base, tasa del 01/11 y cuentas.
     libro.casos.cambiar_moneda_base("VES").unwrap();
     libro
         .casos
@@ -181,12 +186,12 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
     let banco = cuenta(&mut libro.casos, "Banco", "VES", "200000.00");
     let efectivo = cuenta(&mut libro.casos, "Efectivo", "USD", "500.00");
 
-    // 2. Subcategorías.
+    // 1. Subcategorías.
     let mercado = subcategoria(&mut libro.casos, "Mercado");
     let restaurantes = subcategoria(&mut libro.casos, "Restaurantes");
     let delivery = subcategoria(&mut libro.casos, "Delivery");
 
-    // 3. Límite del mes (umbral por defecto: 80 %).
+    // 2. Presupuesto (umbral por defecto: 80 %).
     let limite = libro
         .casos
         .definir_limite(NuevoLimite {
@@ -198,7 +203,63 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
     assert_eq!((limite.monto.as_str(), limite.umbral), ("60000.00", 80));
     assert_eq!(limite.desde, "2026-11");
 
-    // 4. Los cuatro gastos del ejemplo de noviembre.
+    // 3. Sugerencia.
+    let mercado_sugerido = libro
+        .casos
+        .sugerir_categoria("mercado")
+        .unwrap()
+        .expect("«mercado» tiene sugerencia");
+    assert_eq!(mercado_sugerido.categoria_id, mercado);
+    assert_eq!(mercado_sugerido.ruta, "Alimentación › Mercado");
+    assert!(
+        !mercado_sugerido.motivo.trim().is_empty(),
+        "muestra su motivo"
+    );
+    let farmacia = libro
+        .casos
+        .sugerir_categoria("farmacia")
+        .unwrap()
+        .expect("«farmacia» tiene sugerencia");
+    assert_eq!(farmacia.categoria_id, "gasto:salud");
+    assert_eq!(farmacia.origen, "diccionario");
+    assert_eq!(
+        libro.casos.sugerir_categoria("regalo para ana").unwrap(),
+        None
+    );
+    // Sugerir no registra nada: el libro sigue sin movimientos.
+    assert!(
+        libro
+            .casos
+            .detalle_cuenta(&banco)
+            .unwrap()
+            .movimientos
+            .is_empty()
+    );
+    // La persona cambia la sugerencia (Salud) por Mercado antes de confirmar. Es de
+    // octubre para no tocar el presupuesto de noviembre del paso 4.
+    libro
+        .casos
+        .registrar_movimiento(NuevoMovimiento {
+            cuenta_id: banco.clone(),
+            tipo: "gasto".into(),
+            monto: "100.00".into(),
+            fecha: "2026-10-31".into(),
+            categoria_id: mercado.clone(),
+            nota: Some("farmacia".into()),
+        })
+        .unwrap();
+    let la_proxima = libro
+        .casos
+        .sugerir_categoria("Farmacia")
+        .unwrap()
+        .expect("ahora sale del historial");
+    assert_eq!(
+        la_proxima.categoria_id, mercado,
+        "gana la elección sobre el diccionario"
+    );
+    assert_eq!(la_proxima.origen, "historial_exacto");
+
+    // 4. Avance y avisos: los cuatro gastos del ejemplo de noviembre.
     let pasos = [
         Paso {
             descripcion: "Mercado del sábado",
@@ -293,7 +354,42 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
     assert_eq!(avance.excedido.as_deref(), Some("610.00"));
     assert_eq!(avance.categoria_ruta, "Alimentación");
 
-    // 5. Gasto por categoría del mes, con desglose; y solo de la cuenta en dólares.
+    // 5. Tasa de su fecha: la del 20/11 no cambia el avance (la pizza es del 10/11).
+    libro
+        .casos
+        .registrar_tasa(NuevaTasa {
+            moneda_origen: "USD".into(),
+            moneda_destino: "VES".into(),
+            valor: "900.00".into(),
+            fecha: "2026-11-20".into(),
+            fuente: "BCV".into(),
+        })
+        .unwrap();
+    assert_eq!(avance_alimentacion(&libro.casos), avance);
+
+    // 6. Archivar: eliminar Delivery se rechaza (tiene gastos); se archiva.
+    assert!(
+        libro.casos.eliminar_categoria(&delivery).is_err(),
+        "una categoría con movimientos no se puede eliminar"
+    );
+    libro.casos.archivar_categoria(&delivery).unwrap();
+    let en_formulario = libro
+        .casos
+        .listar_categorias()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == delivery)
+        .expect("la categoría sigue en el libro");
+    assert!(en_formulario.archivada, "el formulario ya no la ofrece");
+    let sugerida = libro.casos.sugerir_categoria("Delivery de sushi").unwrap();
+    assert!(
+        sugerida.is_none_or(|s| s.categoria_id != delivery),
+        "nunca se sugiere una categoría archivada"
+    );
+    // Archivar no altera el avance ni los saldos.
+    assert_eq!(avance_alimentacion(&libro.casos), avance);
+
+    // 2.3 Gasto por categoría de noviembre, con desglose; Delivery archivada sigue.
     let inf = informe(&libro.casos, None);
     assert_eq!(inf.moneda_base, "VES");
     assert_eq!(inf.total.as_deref(), Some("60610.00"));
@@ -313,10 +409,11 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
             ("Delivery", Some("5000.00")),
         ]
     );
+    assert!(alim.subcategorias[2].archivada);
     let solo_usd = informe(&libro.casos, Some(&efectivo));
     assert_eq!(solo_usd.total.as_deref(), Some("26610.00"));
 
-    // 6. Partes de grupo: la del grupo con Alimentación elegida cuenta en el presupuesto.
+    // 2.1 Partes de grupo: la del grupo con Alimentación elegida cuenta en el presupuesto.
     libro.sync.elegir_cuenta("viaje", &banco).unwrap();
     libro.sync.elegir_cuenta("oficina", &banco).unwrap();
     let elegida = libro
@@ -352,7 +449,7 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
         .expect("la parte sin categoría elegida va a Otros gastos");
     assert_eq!(otros.gastado.as_deref(), Some("300.00"));
 
-    // 7. Corregir el último mercado a 1 000 Bs: 61 610 − 8 000 = 53 610 → 89 %, cerca.
+    // INV-04: corregir el último mercado a 1 000 Bs: 61 610 − 8 000 = 53 610 → 89 %, cerca.
     libro
         .casos
         .corregir_movimiento(DatosCorregirMovimiento {
@@ -364,7 +461,6 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
     assert_eq!(avance.gastado.as_deref(), Some("53610.00"));
     assert_eq!(avance.porcentaje, Some(89));
     assert_eq!(avance.estado.as_deref(), Some("cerca_del_limite"));
-    libro.casos.archivar_categoria(&delivery).unwrap();
     let antes_de_cerrar = informe(&libro.casos, None);
     let archivada = antes_de_cerrar.categorias[0]
         .subcategorias
@@ -374,7 +470,7 @@ fn flujo_completo_de_la_seccion_2_con_el_ejemplo_de_noviembre() {
     assert!(archivada.archivada);
     let avances_antes = libro.casos.listar_avances_presupuestos("2026-11").unwrap();
 
-    // 8. Cerrar y reabrir: el libro se reconstruye desde los eventos y da lo mismo.
+    // Cerrar y reabrir: el libro se reconstruye desde los eventos y da lo mismo.
     drop(libro);
     let libro = abrir(&archivo.0);
     assert_eq!(informe(&libro.casos, None), antes_de_cerrar);

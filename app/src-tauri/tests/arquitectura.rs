@@ -1409,3 +1409,55 @@ fn informes_y_categoria_del_grupo_no_dependen_de_la_sesion_ni_del_servidor() {
         infracciones.join("\n")
     );
 }
+
+/// Criterio de aceptación de la Entrega 9: «ninguna petición sale del dispositivo con
+/// nombres de compras, categorías ni presupuestos». Ninguna estructura de los archivos que
+/// hablan con el servidor (sesión, ping, cliente social, sincronización con grupos y su
+/// cola) puede llevar notas, categorías, límites, umbrales, presupuestos ni sugerencias.
+/// Las categorías ya las vigila `DATOS_FINANCIEROS`; aquí se añaden las de la Entrega 9.
+#[test]
+fn nada_de_la_entrega_9_viaja_al_servidor() {
+    const RAICES: [&str; 7] = [
+        "nota",
+        "categor",
+        "limite",
+        "límite",
+        "umbral",
+        "presupuest",
+        "sugerenc",
+    ];
+    const ARCHIVOS_QUE_VIAJAN: [&str; 7] = [
+        "ping.rs",
+        "sesion.rs",
+        "dto_social.rs",
+        "social_cliente.rs",
+        "social_real.rs",
+        "social_envio.rs",
+        "sincronizacion_cliente.rs",
+    ];
+    let mut revisados = 0;
+    let mut infracciones = Vec::new();
+    for nombre in ARCHIVOS_QUE_VIAJAN {
+        let Some(codigo) = codigo_de_produccion(nombre, false) else {
+            continue;
+        };
+        revisados += 1;
+        for (definicion, contenido) in definiciones_de_datos(&codigo) {
+            let texto = format!("{definicion} {contenido}").to_lowercase();
+            for raiz in RAICES {
+                if texto.contains(raiz) {
+                    infracciones.push(format!("{nombre}: `{definicion}` menciona `{raiz}`"));
+                }
+            }
+        }
+    }
+    assert!(
+        revisados >= 5,
+        "Faltan archivos del cliente: actualiza esta prueba"
+    );
+    assert!(
+        infracciones.is_empty(),
+        "Lo que viaja al servidor no puede llevar compras, categorías ni presupuestos (INV-16, RNF-02):\n{}",
+        infracciones.join("\n")
+    );
+}
