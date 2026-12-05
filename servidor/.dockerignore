@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+__pycache__/
+*.pyc
+.postgres/
+*.db
+*.db-journal
+tests/
+docker-compose.yml
+scripts/
