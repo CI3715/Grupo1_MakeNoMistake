@@ -46,11 +46,15 @@ en Supabase** mediante su *Session pooler* con `sslmode=require` (ADR-016).
    - Declara `CUENTAS_CLARAS_DB_URL` y `CUENTAS_CLARAS_SECRETO_JWT` con `sync: false` para que
      sus valores se ingresen únicamente en el almacén de secretos de Render.
 3. **Terminación TLS automática (RNF-06):**
-   - Render provee un subdominio `https://<servicio>.onrender.com` con certificado TLS
-     gestionado y renovación automática, y redirige tráfico HTTP hacia HTTPS.
+   - Render provee el endpoint público **`https://cuentas-claras-servidor.onrender.com`** con
+     certificado TLS gestionado y renovación automática, y redirige tráfico HTTP hacia HTTPS.
+   - Verificación en vivo: `GET https://cuentas-claras-servidor.onrender.com/ping` responde
+     `HTTP/2 200` con `{"estado":"ok","mensaje":"Servidor Cuentas Claras activo","version":"0.1.0",...}`.
 4. **Frontera local-first preservada (INV-16):**
-   - La aplicación empaquetada configura su URL por defecto hacia el endpoint HTTPS de Render,
-     pero conserva la variable de entorno `CUENTAS_CLARAS_URL` para pruebas locales.
+   - La aplicación empaquetada configura su URL por defecto hacia
+     `https://cuentas-claras-servidor.onrender.com` (en `app/src-tauri/src/ping.rs` y
+     `app/src-tauri/src/sesion.rs`), pero conserva la variable de entorno `CUENTAS_CLARAS_URL`
+     para pruebas locales.
    - Si el servicio se encuentra en reposo o no hay conexión, el libro local SQLite, los
      presupuestos y los tres informes funcionan sin degradación.
 

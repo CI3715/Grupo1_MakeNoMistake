@@ -19,12 +19,13 @@ use crate::dto::{
     ErrorCampo, ErroresDto, EstadoSesion, IniciarSesionDto, RegistroDto, SesionDto, UsuarioDto,
 };
 
-const URL_POR_DEFECTO: &str = "http://localhost:8000";
+/// Dirección HTTPS del servidor en producción (Entrega 10, ADR-019, RNF-06).
+/// En desarrollo local puede sobreescribirse con `CUENTAS_CLARAS_URL`.
+const URL_POR_DEFECTO: &str = "https://cuentas-claras-servidor.onrender.com";
 const VARIABLE_URL: &str = "CUENTAS_CLARAS_URL";
-// Registrar crea el hash argon2 y escribe en PostgreSQL: contra Supabase una
-// petición normal ronda los 5,5 s. Con 5 s el cliente abortaba, pero el servidor
-// terminaba de guardar el usuario y la interfaz decía que no había conexión.
-const TIEMPO_MAXIMO: Duration = Duration::from_secs(20);
+// Cubre tanto el hash argon2 + escritura en Supabase como el arranque en frío
+// (*cold start*) del nivel gratuito de Render (~30-50 s tras inactividad).
+const TIEMPO_MAXIMO: Duration = Duration::from_secs(60);
 const SERVICIO: &str = "cuentas-claras";
 const USUARIO_ALMACEN: &str = "sesion";
 const ARCHIVO_RESPALDO: &str = "sesion.json";
@@ -490,3 +491,15 @@ pub async fn estado_sesion(app: tauri::AppHandle) -> Result<SesionDto, ErroresDt
 
 #[cfg(test)]
 mod pruebas;
+
+#[cfg(test)]
+mod pruebas_url_produccion {
+    use super::URL_POR_DEFECTO;
+
+    #[test]
+    fn url_por_defecto_de_sesion_apunta_a_produccion_https() {
+        assert!(URL_POR_DEFECTO.starts_with("https://"));
+        assert!(!URL_POR_DEFECTO.contains("localhost"));
+        assert!(!URL_POR_DEFECTO.contains("127.0.0.1"));
+    }
+}

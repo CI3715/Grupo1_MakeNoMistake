@@ -7,7 +7,11 @@ use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-const URL_POR_DEFECTO: &str = "http://localhost:8000";
+/// Dirección HTTPS del servidor en producción (Entrega 10, ADR-019, RNF-06).
+/// Se puede sobreescribir con la variable de entorno `CUENTAS_CLARAS_URL` en desarrollo local.
+const URL_POR_DEFECTO: &str = "https://cuentas-claras-servidor.onrender.com";
+/// Margen suficiente para cubrir el arranque en frío (*cold start*) del nivel gratuito de Render.
+const TIEMPO_MAXIMO_PING: Duration = Duration::from_secs(45);
 
 /// Resultado que recibe la interfaz. Se devuelve siempre, tanto si funciona como si falla.
 #[derive(Debug, Clone, Serialize)]
@@ -129,12 +133,15 @@ impl ClientePing for ClienteHttp {
 }
 
 pub fn url_servidor() -> String {
-    std::env::var("CUENTAS_CLARAS_URL").unwrap_or_else(|_| URL_POR_DEFECTO.to_string())
+    std::env::var("CUENTAS_CLARAS_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| URL_POR_DEFECTO.to_string())
 }
 
 #[tauri::command]
 pub async fn ping_servidor() -> PingResult {
-    let cliente = ClienteHttp::new(&url_servidor(), Duration::from_secs(5));
+    let cliente = ClienteHttp::new(&url_servidor(), TIEMPO_MAXIMO_PING);
     verificar_conexion(&cliente).await
 }
 
@@ -293,5 +300,12 @@ mod pruebas {
         let r = ping_a(&base, Duration::from_millis(100)).await;
         assert!(!r.exito);
         assert_eq!(r.error.as_deref(), Some("tiempo_agotado"));
+    }
+
+    #[test]
+    fn url_por_defecto_apunta_a_produccion_https() {
+        assert!(URL_POR_DEFECTO.starts_with("https://"));
+        assert!(!URL_POR_DEFECTO.contains("localhost"));
+        assert!(!URL_POR_DEFECTO.contains("127.0.0.1"));
     }
 }
