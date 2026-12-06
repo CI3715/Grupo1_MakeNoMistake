@@ -335,3 +335,9 @@ servidor/.postgres/
 # Base de usuarios del servidor (desarrollo)
 servidor/usuarios.db
 servidor/usuarios.db-journal
+
+# Claves de firma Android (viven solo en los secretos de GitHub Actions, nunca en Git)
+*.jks
+*.keystore
+*.p12
+
