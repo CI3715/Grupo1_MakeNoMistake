@@ -311,8 +311,8 @@ export function PantallaCuentas({
   return (
     <>
       {vistaSubpantalla === 'mis-cuentas' ? (
-        <div className="max-w-5xl mx-auto space-y-6">
-          <div className="flex justify-between items-center">
+        <div className="w-full space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-2xl font-bold tracking-tight">Mis cuentas</h2>
               <p className={`text-xs mt-1 ${textMuted}`}>
@@ -328,9 +328,9 @@ export function PantallaCuentas({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-4">
             {cuentas.length === 0 ? (
-              <div className={`p-8 rounded-2xl border text-center col-span-2 ${bgCard}`}>
+              <div className={`p-8 rounded-2xl border text-center col-span-full ${bgCard}`}>
                 <p className="text-sm font-medium">No existen cuentas registradas en la base de datos.</p>
                 <button
                   onClick={() => abrirModalCuenta()}
@@ -344,7 +344,7 @@ export function PantallaCuentas({
                 <div
                   key={c.id}
                   onClick={() => seleccionarCuenta(c.id)}
-                  className={`p-6 rounded-2xl cursor-pointer transition-all border shadow-sm ${bgCard} ${
+                  className={`p-5 rounded-2xl cursor-pointer transition-all border shadow-sm ${bgCard} ${
                     c.id === cuentaActivaId
                       ? 'border-purple-500/80 ring-1 ring-purple-500/30'
                       : 'hover:border-purple-400'
@@ -360,7 +360,7 @@ export function PantallaCuentas({
                     </span>
                   </div>
 
-                  <div className="mt-8 flex justify-between items-baseline">
+                  <div className="mt-6 flex flex-wrap justify-between items-baseline gap-x-3">
                     <span className={`text-xs font-medium ${textMuted}`}>Saldo actual</span>
                     <span className="text-2xl font-extrabold text-[#9333EA]">{formatearMontoTexto(c.saldo_actual, c.moneda)}</span>
                   </div>
@@ -374,7 +374,7 @@ export function PantallaCuentas({
               <h3 className={`text-[11px] font-bold uppercase tracking-wider mb-3 ${textMuted}`}>
                 Subtotal por moneda
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
                 {subtotales.map((s) => (
                   <div key={s.moneda} className="p-3 rounded-xl bg-gray-500/10 border border-gray-500/10">
                     <span className="text-xs text-gray-400 font-bold block uppercase">{s.moneda}</span>
@@ -386,7 +386,7 @@ export function PantallaCuentas({
           )}
         </div>
       ) : (
-        <div className="w-full space-y-6">
+        <div className="w-full space-y-4">
           <div className="flex justify-between items-center flex-wrap gap-3">
             <div>
               <h2 className="text-2xl font-bold tracking-tight">
@@ -428,11 +428,11 @@ export function PantallaCuentas({
           </div>
 
           {detalleCuenta && (
-            <div className={`border rounded-2xl p-5 shadow-sm ${bgCard}`}>
+            <div className={`border rounded-2xl p-4 shadow-sm ${bgCard}`}>
               <h3 className={`text-[11px] font-bold uppercase tracking-wider mb-3 ${textMuted}`}>
                 Composición del Saldo
               </h3>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-center">
                 <div className={`p-3 rounded-xl ${modoOscuro ? 'bg-slate-800/60' : 'bg-gray-100/70'}`}>
                   <span className={`block text-xs ${textMuted}`}>Saldo Inicial</span>
                   <span className="font-bold text-xs mt-1 block">{formatearMontoTexto(detalleCuenta.composicion.saldo_inicial, monedaCuentaReal)}</span>
@@ -472,7 +472,7 @@ export function PantallaCuentas({
                     modoOscuro
                       ? 'bg-purple-950/40 text-purple-300 border-purple-900/40'
                       : 'bg-purple-50 text-[#9333EA] border-purple-100'
-                  } font-bold`}
+                  } font-bold col-span-2 lg:col-span-1`}
                 >
                   <span className="block text-xs font-medium">Saldo Actual</span>
                   <span className="text-xs font-extrabold mt-1 block">{formatearMontoTexto(detalleCuenta.cuenta.saldo_actual, monedaCuentaReal)}</span>
@@ -481,26 +481,22 @@ export function PantallaCuentas({
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-6">
-              <div className={`border rounded-2xl p-5 shadow-sm ${bgCard}`}>
-                <h3 className="text-base font-bold mb-4">Historial de Movimientos</h3>
-                <div className="w-full overflow-x-auto">
-                  <div className="min-w-[620px]">
-                    <ListaMovimientos
-                      movimientos={movimientosAdaptados}
-                      onCorregir={(m) => {
-                        setErrorCorreccion(null);
-                        setMovimientoAEditar(m);
-                      }}
-                      modoOscuro={modoOscuro}
-                    />
-                  </div>
-                </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
+            <div className="min-w-0">
+              <div className={`border rounded-2xl p-4 shadow-sm ${bgCard}`}>
+                <h3 className="text-base font-bold mb-3">Historial de Movimientos</h3>
+                <ListaMovimientos
+                  movimientos={movimientosAdaptados}
+                  onCorregir={(m) => {
+                    setErrorCorreccion(null);
+                    setMovimientoAEditar(m);
+                  }}
+                  modoOscuro={modoOscuro}
+                />
               </div>
             </div>
 
-            <div className={`border rounded-2xl p-5 shadow-sm h-fit ${bgCard}`}>
+            <div className={`border rounded-2xl p-4 shadow-sm h-fit ${bgCard}`}>
               <h3 className="text-sm font-bold mb-3">Nueva Categoría</h3>
               <FormularioCategoria
                 onAgregar={handleCrearCategoria}

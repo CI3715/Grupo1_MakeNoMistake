@@ -163,6 +163,7 @@ export const IconoAmigos: React.FC<IconoProps> = ({
   </svg>
 );
 
+/** Tres personas: la del centro al frente y una a cada lado. */
 export const IconoGrupos: React.FC<IconoProps> = ({
   className = 'w-5 h-5',
   size,
@@ -181,10 +182,37 @@ export const IconoGrupos: React.FC<IconoProps> = ({
     className={className}
     aria-hidden={ariaHidden}
   >
-    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-    <circle cx="9" cy="7" r="4" />
-    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    <circle cx="12" cy="7.5" r="3.25" />
+    <path d="M6.5 20.5v-1a4.5 4.5 0 0 1 4.5-4.5h2a4.5 4.5 0 0 1 4.5 4.5v1" />
+    <circle cx="4.5" cy="10" r="2.25" />
+    <path d="M1.5 19v-.5a3 3 0 0 1 3-3H5" />
+    <circle cx="19.5" cy="10" r="2.25" />
+    <path d="M22.5 19v-.5a3 3 0 0 0-3-3H19" />
+  </svg>
+);
+
+/** Tres barras horizontales: abre y cierra la barra lateral. */
+export const IconoMenu: React.FC<IconoProps> = ({
+  className = 'w-5 h-5',
+  size,
+  strokeWidth = 2,
+  'aria-hidden': ariaHidden = true,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden={ariaHidden}
+  >
+    <line x1="4" y1="6" x2="20" y2="6" />
+    <line x1="4" y1="12" x2="20" y2="12" />
+    <line x1="4" y1="18" x2="20" y2="18" />
   </svg>
 );
 
