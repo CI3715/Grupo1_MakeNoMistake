@@ -5,6 +5,8 @@ interface Props {
   tono?: 'claro' | 'oscuro';
   /** Muestra «TU DINERO, EN ORDEN» debajo del nombre. */
   mostrarLema?: boolean;
+  /** Oculta el nombre en escritorio (barra lateral minimizada); en teléfono siempre se ve. */
+  soloIcono?: boolean;
   className?: string;
 }
 
@@ -15,6 +17,7 @@ interface Props {
 export const LogoCuentasClaras: React.FC<Props> = ({
   tono = 'claro',
   mostrarLema = true,
+  soloIcono = false,
   className = '',
 }) => {
   const colorNombre = tono === 'claro' ? 'text-white' : 'text-[#211337]';
@@ -28,7 +31,7 @@ export const LogoCuentasClaras: React.FC<Props> = ({
         <rect x="15.75" y="13" width="4.5" height="14" rx="1.2" fill="#A78BFA" />
         <rect x="22.5" y="8" width="4.5" height="19" rx="1.2" fill="#9333EA" />
       </svg>
-      <div className="flex flex-col justify-center leading-none">
+      <div className={`flex-col justify-center leading-none ${soloIcono ? 'flex md:hidden' : 'flex'}`}>
         <span className={`text-[15px] font-semibold tracking-tight lowercase ${colorNombre}`}>
           cuentas claras
         </span>

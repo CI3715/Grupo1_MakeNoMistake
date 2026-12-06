@@ -1,10 +1,36 @@
 @import "tailwindcss";
 
+/*
+ * Sistema visual de Cuentas Claras (Entrega 10).
+ * Colores, radios y espaciado viven aquí como variables de diseño; las pantallas los usan con
+ * clases de Tailwind (bg-marca-500, rounded-tarjeta) o con los componentes base de más abajo
+ * (.pagina, .tarjeta, .btn…). Nada va en atributos `style`: la CSP de producción no los admite.
+ */
+@theme {
+  --color-marca-50: #f5f0ff;
+  --color-marca-100: #ede4ff;
+  --color-marca-200: #ddd0fe;
+  --color-marca-300: #c4b5fd;
+  --color-marca-400: #a78bfa;
+  --color-marca-500: #9333ea;
+  --color-marca-600: #7e22ce;
+  --color-marca-700: #6b21a8;
+  --color-marca-800: #4b2f7a;
+  --color-marca-900: #2a1a47;
+  --color-marca-950: #180a29;
+  --color-ingreso: #10b981;
+  --color-gasto: #f43f5e;
+  --color-aviso: #f59e0b;
+  --radius-tarjeta: 1rem;
+  --radius-control: 0.75rem;
+}
+
 @layer base {
   body {
     background-color: #F6F5FA;
     color: #0F172A;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-geist-sans), system-ui, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'tnum' 1, 'cv11' 1; /* cifras tabulares: los montos alinean */
   }
 
   .dark body {
@@ -28,6 +54,10 @@
     --campo-error: #f43f5e;
     --campo-esquema: light;
     --barra-fondo: #e2e8f0;
+    --tarjeta-fondo: #ffffff;
+    --tarjeta-borde: #e5e7eb;
+    --texto-suave: #6b7280;
+    --fila-hover: rgb(15 23 42 / 0.04);
   }
 
   [data-tema='oscuro'] {
@@ -38,6 +68,10 @@
     --campo-error: #f43f5e;
     --campo-esquema: dark;
     --barra-fondo: #1f2937;
+    --tarjeta-fondo: #151c28;
+    --tarjeta-borde: rgb(31 41 55 / 0.9);
+    --texto-suave: #9ca3af;
+    --fila-hover: rgb(255 255 255 / 0.04);
   }
 }
 
@@ -108,5 +142,91 @@
   .barra-avance::-moz-progress-bar {
     background-color: var(--barra-color);
     border-radius: 9999px;
+  }
+}
+
+/*
+ * Componentes base. Van en la capa `components`: cualquier utilidad de Tailwind los puede ajustar
+ * en un elemento concreto.
+ */
+@layer components {
+  /* Márgenes de cada página: pequeños en teléfono y moderados en escritorio. */
+  .pagina {
+    padding: 0.75rem;
+  }
+  @media (min-width: 640px) {
+    .pagina {
+      padding: 1rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .pagina {
+      padding: 1.25rem;
+    }
+  }
+
+  /* Superficie estándar (antes cada pantalla repetía sus colores). */
+  .tarjeta {
+    background-color: var(--tarjeta-fondo);
+    border: 1px solid var(--tarjeta-borde);
+    border-radius: var(--radius-tarjeta);
+    padding: 1rem;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+    min-width: 0;
+  }
+
+  /* Rótulo pequeño en mayúsculas sobre cada bloque. */
+  .rotulo {
+    color: var(--texto-suave);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .texto-suave {
+    color: var(--texto-suave);
+  }
+
+  /* Botones: un solo tamaño y una sola forma para toda la aplicación. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: var(--radius-control);
+    padding: 0.4375rem 0.875rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #fff;
+    cursor: pointer;
+    transition: background-color 150ms, box-shadow 150ms;
+  }
+  .btn:focus-visible {
+    outline: 2px solid var(--color-marca-400);
+    outline-offset: 2px;
+  }
+  .btn-primario {
+    background-color: var(--color-marca-500);
+  }
+  .btn-primario:hover {
+    background-color: var(--color-marca-600);
+  }
+  .btn-gasto {
+    background-color: #e11d48;
+  }
+  .btn-gasto:hover {
+    background-color: #be123c;
+  }
+  .btn-ingreso {
+    background-color: #059669;
+  }
+  .btn-ingreso:hover {
+    background-color: #047857;
+  }
+
+  /* Filas de lista con realce al pasar el cursor. */
+  .fila-hover:hover {
+    background-color: var(--fila-hover);
   }
 }

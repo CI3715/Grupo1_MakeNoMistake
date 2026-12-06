@@ -2,6 +2,8 @@
 
 import React, { Fragment, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
+import { LogoCuentasClaras } from './components/LogoCuentasClaras';
+import { IconoMenu } from './components/Iconos';
 import { PantallaCuentas } from './components/PantallaCuentas';
 import { PantallaTasas } from './components/PantallaTasas';
 import { PantallaPatrimonio } from './components/PantallaPatrimonio';
@@ -21,6 +23,10 @@ import { useSincronizacionLibro } from './utils/useSincronizacionLibro';
 export default function Home() {
   const [pantallaActual, setPantallaActual] = useState<string>('mis-cuentas');
   const [modoOscuro, setModoOscuro] = useState(true);
+  // Barra lateral: en escritorio se minimiza a una franja de iconos; en teléfono (< 768 px) es un
+  // panel que se abre sobre el contenido. Los dos estados son independientes.
+  const [barraExpandida, setBarraExpandida] = useState(true);
+  const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
   const control = useSesion();
   const sincronizacion = useSincronizacion({
     sesionEstado: control.sesion.estado,
@@ -39,6 +45,16 @@ export default function Home() {
     setModoOscuro((prev) => !prev);
   };
 
+  // Botón de las tres barras de la barra lateral. Se decide al hacer clic (no al renderizar) si la
+  // ventana es de teléfono, así no hace falta leer el tamaño de la ventana dentro de un efecto.
+  const alternarBarra = () => {
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      setMenuMovilAbierto(false);
+    } else {
+      setBarraExpandida((prev) => !prev);
+    }
+  };
+
   // Mapeamos el estado principal al tipo exacto esperado por PantallaCuentas
   const vistaSubpantalla: 'mis-cuentas' | 'detalle-cuenta' =
     pantallaActual === 'detalle-cuenta' ? 'detalle-cuenta' : 'mis-cuentas';
@@ -52,7 +68,7 @@ export default function Home() {
   return (
     <div
       data-tema={modoOscuro ? 'oscuro' : 'claro'}
-      className={`flex h-screen overflow-hidden ${
+      className={`flex h-dvh overflow-hidden ${
         modoOscuro ? 'bg-[#0B0F17] text-white' : 'bg-slate-50 text-slate-900'
       }`}
     >
@@ -62,9 +78,35 @@ export default function Home() {
         pantallaActual={pantallaActual}
         setPantallaActual={setPantallaActual}
         control={control}
+        expandida={barraExpandida}
+        menuMovilAbierto={menuMovilAbierto}
+        alternarBarra={alternarBarra}
+        alNavegar={() => setMenuMovilAbierto(false)}
       />
-      <main className="relative flex-1 overflow-y-auto p-6 min-w-0">
-        <div className="max-w-[752px] mx-auto min-w-[320px]">
+      {menuMovilAbierto && (
+        <div
+          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          aria-hidden="true"
+          onClick={() => setMenuMovilAbierto(false)}
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Barra superior solo en teléfono: abre la barra lateral. */}
+        <header className="flex shrink-0 items-center gap-3 border-b border-purple-900/40 bg-[#180a29] px-3 py-2 text-white md:hidden">
+          <button
+            type="button"
+            onClick={() => setMenuMovilAbierto(true)}
+            aria-label="Abrir el menú"
+            aria-controls="barra-lateral"
+            aria-expanded={menuMovilAbierto}
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-purple-200 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 cursor-pointer"
+          >
+            <IconoMenu className="h-5 w-5" />
+          </button>
+          <LogoCuentasClaras tono="claro" mostrarLema={false} />
+        </header>
+      <main className="pagina relative min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[1480px]">
           {control.avisoVencidaVisible && (
             <AvisoSesionVencida
               modoOscuro={modoOscuro}
@@ -128,6 +170,7 @@ export default function Home() {
           )}
         </div>
       </main>
+      </div>
       <BienvenidaPrimerAcceso modoOscuro={modoOscuro} setPantallaActual={setPantallaActual} />
     </div>
   );
