@@ -25,7 +25,6 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.1", features = [] }
 tauri-plugin-log = "2"
-reqwest = { version = "0.12", features = ["json"] }
 tokio = { version = "1", features = ["full"] }
 dominio = { path = "crates/dominio" }
 aplicacion = { path = "crates/aplicacion" }
@@ -33,3 +32,12 @@ infraestructura = { path = "crates/infraestructura" }
 uuid = { version = "1.28.0", features = ["v4"] }
 tauri-plugin-dialog = "2.8.3"
 keyring = "4.2.0"
+
+# En Android no hay OpenSSL del sistema para cross-compilar, así que reqwest
+# usa rustls (ring) con las raíces de webpki. En escritorio se mantiene
+# native-tls, que ya compila en Linux y Windows.
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "charset", "http2"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+reqwest = { version = "0.12", features = ["json"] }

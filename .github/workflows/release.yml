@@ -181,7 +181,7 @@ jobs:
 
       - name: Instalar SDK, build-tools y NDK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
           # La API 37 se publica con la notación nueva de versión menor: no
           # existe «platforms;android-37», solo 37.0, 37.1 y 37.2.
           # build-tools 36.0.0 es el valor por defecto de AGP 9.3.1.
