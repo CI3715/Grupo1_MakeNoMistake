@@ -420,9 +420,9 @@ jobs:
             sha256sum -c SHA256SUMS
           )
 
-          prueba="$(gh release view "$GITHUB_REF_NAME" --json isLatest --jq '.isLatest')"
-          if [ "$prueba" != "true" ]; then
-            echo "El Release no quedó marcado como latest" >&2
+          prueba="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
+          if [ "$prueba" != "$GITHUB_REF_NAME" ]; then
+            echo "El Release no quedó marcado como latest (último: ${prueba:-ninguno})" >&2
             exit 1
           fi
 
