@@ -127,6 +127,16 @@ Los scripts `verificar-entrega*.sh` de la raíz ejecutan una lista completa de c
 
 Antes de abrir un pull request deben pasar todas las comprobaciones de la pieza que se modificó.
 
+## Instaladores y Release
+
+Una etiqueta `vX.Y.Z` ejecuta `.github/workflows/release.yml` y publica en un
+GitHub Release los instaladores `.msi` (Windows), `.deb` (Linux) y `.apk`
+(Android) generados desde el mismo commit, junto con `LICENSE.md`,
+`THIRD-PARTY-NOTICES.md` y `SHA256SUMS`. El proceso completo —preparar la
+versión, publicar, verificar las sumas y probar la actualización— está en
+[`docs/release.md`](docs/release.md). La firma del APK se documenta en
+[`docs/firma-apk-android.md`](docs/firma-apk-android.md).
+
 ## Datos locales
 
 Las cuentas se guardan únicamente en un archivo SQLite dentro del directorio de datos de la aplicación (`app_data_dir` de Tauri), sin ningún proceso servidor adicional y sin enviar nada a internet. El archivo se llama `cuentas_claras.db` y vive en la carpeta de datos de la aplicación, cuyo nombre es el identificador `com.cuentasclaras.desktop`:

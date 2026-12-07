@@ -10,6 +10,11 @@
 #   ANDROID_KEYSTORE_PASSWORD Contraseña del almacén (keystore)
 #   ANDROID_KEY_ALIAS         Alias de la clave privada dentro del keystore
 #   ANDROID_KEY_PASSWORD      Contraseña de la clave privada
+#
+# Variable opcional:
+#   ANDROID_CERT_SHA256_ESPERADA  Huella SHA-256 del certificado del equipo. Si se
+#                                 define, la firma se rechaza cuando no coincide;
+#                                 así una actualización no rompe el libro del usuario.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -81,6 +86,20 @@ echo "2) Firmando APK con apksigner (v1 + v2 + v3)..."
   "$APK_ALINEADO"
 
 echo "3) Verificando firma del APK resultante..."
-"$APKSIGNER" verify --verbose --print-certs "$APK_SALIDA"
+VERIFICACION="$("$APKSIGNER" verify --verbose --print-certs "$APK_SALIDA")"
+printf '%s\n' "$VERIFICACION"
+
+HUELLA_ESPERADA="${ANDROID_CERT_SHA256_ESPERADA:-}"
+if [ -n "$HUELLA_ESPERADA" ]; then
+  HUELLA="$(printf '%s\n' "$VERIFICACION" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+  if [ "$HUELLA" != "$HUELLA_ESPERADA" ]; then
+    echo "Error: la huella SHA-256 del certificado no coincide con la del equipo." >&2
+    echo "  esperada: $HUELLA_ESPERADA" >&2
+    echo "  obtenida: ${HUELLA:-(no encontrada)}" >&2
+    echo "Instalar esta versión sobre una anterior no conservaría el libro." >&2
+    exit 1
+  fi
+  echo "4) Huella del certificado verificada: $HUELLA"
+fi
 
 echo "APK firmado y verificado correctamente en: $APK_SALIDA"
