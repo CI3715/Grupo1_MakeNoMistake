@@ -181,11 +181,15 @@ jobs:
 
       - name: Instalar SDK, build-tools y NDK
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          # El repositorio del SDK ya no publica «platforms;android-37»: la
+          # API 37 solo aparece como 37.0, 37.1 y 37.2. Se usa la API 36, la
+          # última con paquete estable de nombre plano, y el paso siguiente
+          # ajusta el proyecto generado a compileSdk/targetSdk 36.
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-37" \
-            "build-tools;37.0.0" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
             "ndk;${NDK_VERSION}"
           {
             echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}"
@@ -206,7 +210,18 @@ jobs:
 
       - name: Inicializar el proyecto Android
         working-directory: app
-        run: npm run tauri -- android init --ci --skip-targets-install
+        run: |
+          npm run tauri -- android init --ci --skip-targets-install
+          # El CLI de Tauri 2.12 genera compileSdk/targetSdk 37, pero el
+          # repositorio del SDK no ofrece «platforms;android-37» (solo 37.0,
+          # 37.1 y 37.2). Se compila contra la API 36 y se verifica que el
+          # reemplazo se aplicó antes de construir.
+          sed -i \
+            -e 's/^    compileSdk = 37$/    compileSdk = 36/' \
+            -e 's/^        targetSdk = 37$/        targetSdk = 36/' \
+            src-tauri/gen/android/app/build.gradle.kts
+          grep -q '^    compileSdk = 36$' src-tauri/gen/android/app/build.gradle.kts
+          grep -q '^        targetSdk = 36$' src-tauri/gen/android/app/build.gradle.kts
 
       - name: Compilar APK de release
         working-directory: app
