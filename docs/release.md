@@ -194,10 +194,13 @@ Para firmarlo:
 bash scripts/firmar-apk.sh <apk-sin-firmar> dist/cuentas-claras.apk
 ```
 
-El CLI de Tauri 2.12 genera el proyecto con `compileSdk`/`targetSdk` 37, AGP 9.3
-y NDK `29.0.13846066`; por eso el workflow instala `platforms;android-37`,
-`build-tools;37.0.0` y ese NDK exacto. Si se actualiza el CLI de Tauri, hay que
-revisar esas versiones en el proyecto Android generado.
+El CLI de Tauri 2.12 genera el proyecto con `compileSdk`/`targetSdk` 37, AGP
+9.3 y NDK `29.0.13846066`. Como el repositorio del SDK ya no publica
+`platforms;android-37` (la API 37 solo aparece como 37.0, 37.1 y 37.2), el
+workflow instala `platforms;android-36`, `build-tools;36.0.0` y ese NDK, y
+ajusta el proyecto generado a `compileSdk`/`targetSdk` 36 antes de compilar.
+Si se actualiza el CLI de Tauri, hay que revisar esas versiones en el
+proyecto Android generado.
 
 ## 9. Generar los avisos localmente
 
