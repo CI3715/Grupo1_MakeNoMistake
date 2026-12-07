@@ -16,10 +16,10 @@
 
 **D-09 — Compilación para Android fuera del alcance de las Entregas 1 a 3**
 
-* Qué y dónde: No se genera ni se prueba el APK (`cargo tauri android build`); no existe pipeline release.yml ni en `.github/workflows/`. La aplicación solo se ejecuta y se prueba en entorno de escritorio (Windows/Linux).
+* Qué y dónde: El pipeline `.github/workflows/release.yml` ya existe y genera `.msi`, `.deb` y `.apk` desde una etiqueta, pero la compilación de Windows y Android todavía no se ha ejecutado en GitHub Actions ni el APK se ha probado en un dispositivo o emulador limpio. La aplicación se ejecuta y se prueba en el entorno de escritorio Linux.
 * Por qué se aceptó: Las especificaciones de las Entregas 1 a 3 solicitan validar y demostrar la aplicación en escritorio. Configurar el JDK 17, el SDK/NDK de Android y los targets de compilación cruzada en Rust habría consumido tiempo crítico del desarrollo del dominio y la arquitectura del libro de eventos.
 * Impacto si no se paga: RNF-11 (soporte multiplataforma en Windows, Linux y Android desde la misma base de código) y ESC-11 no se cumplen. Problemas específicos de móviles (rutas del almacenamiento de datos local, adaptación de pantalla a 360px) aparecerían tarde en el ciclo.
-* Cómo resolverla: Instalar la cadena de herramientas de Android, ejecutar `cargo tauri android init`, ajustar `app_data_dir` para plataformas móviles y crear el flujo de integración continua `release.yml` con firma digital del APK — estimación: 6 h
+* Cómo resolverla: Empujar una etiqueta `vX.Y.Z`, comprobar que los tres trabajos del Release terminan, instalar los tres artefactos en equipos limpios (Windows, Ubuntu/Debian y un Android reciente) y probar la actualización conservando el libro — estimación: 2 h de verificación posterior al primer Release.
 * Condición de disparo: Antes de la entrega que exija instaladores publicados (Release), o antes de la entrega final.
 
 **D-10 — Respaldo en archivo del almacén de secretos de la sesión (Entrega 5)**

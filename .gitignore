@@ -341,3 +341,6 @@ servidor/usuarios.db-journal
 *.keystore
 *.p12
 
+# Proyecto Android generado por `tauri android init` (se crea en CI, no se versiona)
+app/src-tauri/gen/android/
+
