@@ -1637,6 +1637,10 @@ impl CasosDeUso {
         let mut archivadas: HashSet<String> = HashSet::new();
         let mut limites: Vec<dominio::CambioLimite> = Vec::new();
         let mut movimientos: Vec<MovimientoProyectado> = Vec::new();
+        // Posición de cada movimiento en `movimientos`, para que una corrección encuentre su
+        // original sin recorrer la lista (con 50.000 movimientos, recorrerla por cada
+        // corrección costaba casi un segundo por consulta; Entrega 10).
+        let mut posicion_movimiento: HashMap<String, usize> = HashMap::new();
         let mut ajustes: Vec<AjusteProyectado> = Vec::new();
         let mut ids_de_grupo: HashSet<String> = HashSet::new();
 
@@ -1688,6 +1692,9 @@ impl CasosDeUso {
                 TIPO_MOVIMIENTO_REGISTRADO => {
                     let ev = codec::deserializar_evento_movimiento(&e.datos, &monedas)?;
                     let monto = Monto::from_evento_interno(&ev, &ev.moneda);
+                    posicion_movimiento
+                        .entry(ev.id_movimiento.clone())
+                        .or_insert(movimientos.len());
                     movimientos.push(MovimientoProyectado {
                         orden: indice,
                         movimiento: Movimiento {
@@ -1704,19 +1711,14 @@ impl CasosDeUso {
                 }
                 TIPO_MOVIMIENTO_CORREGIDO => {
                     let ev = codec::deserializar_correccion(&e.datos, &monedas)?;
-                    if let Some(orig) = movimientos
-                        .iter_mut()
-                        .find(|m| m.movimiento.id == ev.id_movimiento_original)
-                    {
-                        orig.movimiento.estado = EstadoMovimiento::Corregido;
+                    let original = posicion_movimiento.get(&ev.id_movimiento_original).copied();
+                    if let Some(i) = original {
+                        movimientos[i].movimiento.estado = EstadoMovimiento::Corregido;
                     }
                     let fecha = if e.momento_registro.len() >= 10 {
                         e.momento_registro[..10].to_string()
-                    } else if let Some(orig) = movimientos
-                        .iter()
-                        .find(|m| m.movimiento.id == ev.id_movimiento_original)
-                    {
-                        orig.movimiento.fecha.clone()
+                    } else if let Some(i) = original {
+                        movimientos[i].movimiento.fecha.clone()
                     } else {
                         "2026-10-19".to_string()
                     };
@@ -1737,6 +1739,9 @@ impl CasosDeUso {
                     let ev = parte.como_movimiento();
                     ids_de_grupo.insert(ev.id_movimiento.clone());
                     let monto = Monto::from_evento_interno(&ev, &ev.moneda);
+                    posicion_movimiento
+                        .entry(ev.id_movimiento.clone())
+                        .or_insert(movimientos.len());
                     movimientos.push(MovimientoProyectado {
                         orden: indice,
                         movimiento: Movimiento {
