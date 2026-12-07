@@ -10,6 +10,7 @@ import { PantallaPatrimonio } from './components/PantallaPatrimonio';
 import { PantallaCategorias } from './components/categorias/PantallaCategorias';
 import { PantallaPresupuestos } from './components/presupuestos/PantallaPresupuestos';
 import { PantallaGastoPorCategoria } from './components/gastoCategoria/PantallaGastoPorCategoria';
+import { PantallaEvolucionMensual } from './components/evolucion/PantallaEvolucionMensual';
 import { PantallaSesion } from './components/sesion/PantallaSesion';
 import { PantallaSocial } from './components/social/PantallaSocial';
 import { PantallaCopiaSeguridad } from './components/copia/PantallaCopiaSeguridad';
@@ -139,6 +140,9 @@ export default function Home() {
             )}
             {pantallaActual === 'gasto-categoria' && (
               <PantallaGastoPorCategoria modoOscuro={modoOscuro} versionDatos={sincronizacion.versionDatos} />
+            )}
+            {pantallaActual === 'evolucion-mensual' && (
+              <PantallaEvolucionMensual modoOscuro={modoOscuro} versionDatos={sincronizacion.versionDatos} />
             )}
             {(pantallaActual === 'amigos' || pantallaActual === 'grupos') && (
               <PantallaSocial

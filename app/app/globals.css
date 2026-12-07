@@ -130,6 +130,15 @@
     --barra-color: #f43f5e;
   }
 
+  /* Evolución mensual (Entrega 10): una barra de ingresos y otra de gastos por mes. */
+  .barra-avance[data-estado='ingreso'] {
+    --barra-color: #10b981;
+  }
+
+  .barra-avance[data-estado='gasto'] {
+    --barra-color: #f43f5e;
+  }
+
   .barra-avance::-webkit-progress-bar {
     background-color: var(--barra-fondo);
   }
