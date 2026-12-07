@@ -11,6 +11,7 @@ Guía para agentes de código (Claude Code, Codex, etc.) que trabajan en este re
 - `docs/adr/`: decisiones de arquitectura. Una ADR no se edita cuando cambia la decisión: se escribe otra que la sustituye.
 - `docs/persistencia-eventos-y-proyecciones.md`: diseño detallado del libro de eventos y las proyecciones.
 - `docs/formato-exportacion.md`: formato del libro exportado en texto (versión 1); `herramientas/reconstruir_saldos.py` reconstruye saldos sin la app y una prueba de `aplicacion` lo compara con el núcleo (necesita Python 3.9+ y `git` para las pruebas del adaptador Git).
+- `docs/servidor-tablas.md`: tablas, campos e índices del servidor (sección 4 del informe).
 - `docs/deuda-tecnica.md`: deuda aceptada (p. ej. avisos conocidos de `npm audit` y `cargo audit`; no ejecutar `npm audit fix --force`).
 
 Regla de diseño principal: el servidor **nunca** recibe cuentas, saldos, movimientos ni categorías (INV-16). La aplicación funciona completa sin red ni servidor; ninguna operación del libro personal puede hacer HTTP.
@@ -78,6 +79,13 @@ Verificación completa (desde la raíz): `bash verificar-entrega3.sh` corre fmt,
 - El motor vive en `dominio::sugerencias` y el diccionario de fábrica en `dominio::diccionario`. No es un evento ni una proyección: se calcula al vuelo y no se guarda. `CasosDeUso::sugerir_categoria` arma el historial solo con gastos vigentes, manuales y con nota (deja fuera ingresos, correcciones y partes de grupo), y decide en este orden: coincidencia exacta de nota, palabras significativas en común y diccionario. Si nada coincide devuelve `None`; nunca adivina `gasto:otros`.
 - La consulta se cachea en `CasosDeUso.indice_sugerencias` (catálogo de categorías + gastos con nota). Se arma una sola vez desde las proyecciones (`listar_categorias` y `gastos_con_nota`) y se descarta al guardar cualquier evento (`guardar_evento`/`guardar_lote`), por donde pasan todas las escrituras del libro. Así el motor no vuelve a leer ni decodificar el libro en cada pulsación. Los dos adaptadores implementan `gastos_con_nota` (SQL en `repositorios.rs`, vector en `memoria.rs`) y la batería de contrato exige que coincidan.
 - El desempate es determinista: más usos, luego el uso más reciente y, por último, `categoria_id` ascendente. Si la persona creó una subcategoría con el nombre de la palabra clave y sigue activa, se prefiere esa; si no, la categoría padre.
+
+### Informes (Entregas 9 y 10)
+
+- `dominio::informes` calcula el gasto por categoría con desglose por subcategoría; `dominio::evolucion` calcula ingresos, gastos y neto de cada mes (12 meses hacia atrás por defecto). Cada movimiento se valora con la tasa de su fecha y, si falta una, el resultado dice cuál falta y deja el total en `None` (nunca muestra un total incorrecto). Las transferencias no cuentan; hoy el libro no tiene ese tipo de movimiento, y si se agrega se descarta en `evolucion::cuenta_en_la_evolucion`.
+- Los dos usan `evolucion::efectos_por_movimiento` (correcciones indexadas por movimiento) y `evolucion::Valorador` (la tasa de cada par moneda-fecha se busca una sola vez). No recorras las correcciones ni las tasas por cada movimiento: con 50.000 movimientos eso vuelve cuadrático el informe.
+- Comandos: `gasto_por_categoria`, `avance_presupuestos_del_mes` y `evolucion_mensual` en `src/informes.rs`; en TypeScript, `utils/comandosPresupuestos.ts` y `utils/comandosInformes.ts`.
+- Rendimiento: `herramientas/generar_libro_grande.py` genera un libro de 50.000 movimientos (copia de seguridad sin cifrar, determinista) y `bash scripts/medir-informes.sh` mide los informes de un año contra SQLite en `--release` (deben tardar menos de 1 s). Al proyectar lotes en SQLite (`repositorios.rs`), usa `proyectar_evento_diferido` con `SaldosPendientes`: recalcular el saldo tras cada movimiento es cuadrático. Resultados en `docs/rendimiento-informes.md`.
 
 ### Dinero
 
