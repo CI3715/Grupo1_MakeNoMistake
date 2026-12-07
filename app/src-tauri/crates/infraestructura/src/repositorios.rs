@@ -11,7 +11,7 @@ use aplicacion::puertos::{
 use aplicacion::unidades;
 use dominio::Moneda;
 use rusqlite::Connection;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 /// Convierte cualquier error (SQLite o de la capa de aplicación) en error de repositorio.
@@ -89,6 +89,50 @@ pub(crate) fn proyectar_evento(
     conn: &Connection,
     evento: &EventoRegistrado,
 ) -> Result<(), ErrorRepositorio> {
+    let mut saldos = SaldosPendientes::default();
+    proyectar_evento_diferido(conn, evento, &mut saldos)?;
+    saldos.recalcular(conn)
+}
+
+/// Estado de un lote de proyección: las cuentas cuyo `saldo_actual` hay que recalcular al
+/// terminar y el catálogo de monedas ya leído.
+///
+/// Recalcular el saldo después de cada movimiento recorre todos los movimientos de la
+/// cuenta, así que proyectar un lote grande así es cuadrático: con 50.000 movimientos
+/// abrir el libro tardaba minutos (Entrega 10, paso 6). Los lotes (reconstrucción,
+/// importación y sincronización) anotan aquí las cuentas tocadas y recalculan cada una
+/// una sola vez, dentro de la misma transacción, al final. El catálogo solo cambia con
+/// una `MonedaCreada`, así que se lee de la base una vez y se vuelve a leer tras una.
+#[derive(Default)]
+pub(crate) struct SaldosPendientes {
+    cuentas: BTreeSet<String>,
+    catalogo: Option<Vec<Moneda>>,
+}
+
+impl SaldosPendientes {
+    pub(crate) fn recalcular(self, conn: &Connection) -> Result<(), ErrorRepositorio> {
+        for cuenta_id in &self.cuentas {
+            recalcular_saldo(conn, cuenta_id)?;
+        }
+        Ok(())
+    }
+
+    fn catalogo(&mut self, conn: &Connection) -> Result<Vec<Moneda>, ErrorRepositorio> {
+        if self.catalogo.is_none() {
+            self.catalogo = Some(catalogo(conn)?);
+        }
+        Ok(self.catalogo.clone().unwrap_or_default())
+    }
+}
+
+/// Como [`proyectar_evento`], pero sin recalcular saldos: anota la cuenta tocada en
+/// `saldos`, que el llamador recalcula con [`SaldosPendientes::recalcular`] antes de
+/// confirmar la transacción.
+pub(crate) fn proyectar_evento_diferido(
+    conn: &Connection,
+    evento: &EventoRegistrado,
+    saldos: &mut SaldosPendientes,
+) -> Result<(), ErrorRepositorio> {
     if let Some(moneda) = proyectar_moneda(evento).map_err(error_repo)? {
         let fila = db::MonedaPropiaRow {
             codigo: moneda.codigo,
@@ -99,9 +143,10 @@ pub(crate) fn proyectar_evento(
             actualizado_en: evento.momento_registro.clone(),
         };
         db::insertar_moneda_propia(conn, &fila).map_err(error_repo)?;
+        saldos.catalogo = None;
     }
 
-    let catalogo = catalogo(conn)?;
+    let catalogo = saldos.catalogo(conn)?;
 
     if let Some(cuenta) = proyectar_cuenta(evento, &catalogo).map_err(error_repo)? {
         let decimales = decimales_de(&cuenta.moneda, &catalogo).map_err(error_repo)?;
@@ -183,7 +228,7 @@ pub(crate) fn proyectar_evento(
             actualizado_en: evento.momento_registro.clone(),
         };
         db::insertar_movimiento(conn, &fila).map_err(error_repo)?;
-        recalcular_saldo(conn, &cuenta_id)?;
+        saldos.cuentas.insert(cuenta_id);
     }
 
     if let Some(tasa) = proyectar_tasa(evento, &catalogo).map_err(error_repo)? {
@@ -245,6 +290,7 @@ pub fn reconstruir_proyecciones(conn: &Connection) -> Result<(), ErrorRepositori
     db::borrar_monedas_propias(&tx).map_err(error_repo)?;
 
     let eventos = db::listar_eventos(&tx).map_err(|e| ErrorRepositorio(e.to_string()))?;
+    let mut saldos = SaldosPendientes::default();
     for row in &eventos {
         let evento = EventoRegistrado {
             id: row.id.clone(),
@@ -253,8 +299,9 @@ pub fn reconstruir_proyecciones(conn: &Connection) -> Result<(), ErrorRepositori
             dispositivo_origen: row.dispositivo_origen.clone(),
             datos: row.datos.clone(),
         };
-        proyectar_evento(&tx, &evento)?;
+        proyectar_evento_diferido(&tx, &evento, &mut saldos)?;
     }
+    saldos.recalcular(&tx)?;
 
     db::proteger_proyecciones(&tx).map_err(|e| ErrorRepositorio(e.to_string()))?;
     tx.commit().map_err(|e| ErrorRepositorio(e.to_string()))?;
@@ -321,6 +368,7 @@ impl RepositorioEventos for RepositorioEventosSqlite {
             .transaction()
             .map_err(|e| ErrorRepositorio(e.to_string()))?;
 
+        let mut saldos = SaldosPendientes::default();
         for evento in eventos {
             let insertado = insertar_evento(
                 &tx,
@@ -332,9 +380,10 @@ impl RepositorioEventos for RepositorioEventosSqlite {
             )
             .map_err(|e| ErrorRepositorio(e.to_string()))?;
             if insertado {
-                proyectar_evento(&tx, evento)?;
+                proyectar_evento_diferido(&tx, evento, &mut saldos)?;
             }
         }
+        saldos.recalcular(&tx)?;
 
         tx.commit().map_err(|e| ErrorRepositorio(e.to_string()))
     }

@@ -44,6 +44,9 @@ pub const TIPO_CATEGORIA_CREADA: &str = "CategoriaCreada";
 /// Parte de un gasto de grupo aplicada al libro (Entrega 7).
 pub const TIPO_GASTO_DE_GRUPO_APLICADO: &str = "GastoDeGrupoAplicado";
 
+/// Máximo de meses que se pueden pedir a la evolución mensual (cinco años).
+pub const MESES_MAXIMOS_EVOLUCION: usize = 60;
+
 /// Datos de entrada requeridos para registrar una nueva cuenta.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct NuevaCuenta {
@@ -1000,6 +1003,78 @@ impl CasosDeUso {
         }))
     }
 
+    /// Evolución mensual de ingresos, gastos y neto (Entrega 10): los `meses` meses que
+    /// terminan en `hasta_mes` (`AAAA-MM`; sin valor, el mes en curso; sin `meses`, 12), de
+    /// todas las cuentas o solo de `cuenta_id`. Cada movimiento se valora con la tasa de su
+    /// fecha; un mes con una tasa faltante lo dice y no muestra un neto incorrecto.
+    pub fn evolucion_mensual(
+        &self,
+        hasta_mes: Option<&str>,
+        meses: Option<usize>,
+        cuenta_id: Option<&str>,
+    ) -> Result<crate::presupuestos::EvolucionMensualVista, ErrorAplicacion> {
+        let hasta_mes = hasta_mes
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| self.mes_actual());
+        let meses = meses.unwrap_or(dominio::evolucion::MESES_POR_DEFECTO);
+        let cuenta_id = cuenta_id.map(str::trim).filter(|c| !c.is_empty());
+        let estado = self.proyectar_libro()?;
+
+        let mut errores = Vec::new();
+        if dominio::validar_mes(&hasta_mes).is_err() {
+            errores.push(ErrorValidacion {
+                campo: Some("hasta_mes".to_string()),
+                mensaje: "El mes final debe tener el formato AAAA-MM.".to_string(),
+            });
+        }
+        if !(1..=MESES_MAXIMOS_EVOLUCION).contains(&meses) {
+            errores.push(ErrorValidacion {
+                campo: Some("meses".to_string()),
+                mensaje: format!(
+                    "La cantidad de meses debe estar entre 1 y {MESES_MAXIMOS_EVOLUCION}."
+                ),
+            });
+        }
+        if let Some(c) = cuenta_id
+            && !estado.cuentas.iter().any(|x| x.cuenta.id == c)
+        {
+            errores.push(ErrorValidacion {
+                campo: Some("cuenta_id".to_string()),
+                mensaje: "La cuenta elegida no existe.".to_string(),
+            });
+        }
+        if !errores.is_empty() {
+            return Err(ErrorAplicacion::Validacion(errores));
+        }
+
+        let movs: Vec<Movimiento> = estado
+            .movimientos
+            .iter()
+            .map(|m| m.movimiento.clone())
+            .collect();
+        let ajustes: Vec<Ajuste> = estado.ajustes.iter().map(|a| a.ajuste.clone()).collect();
+        let evolucion = dominio::evolucion::calcular_evolucion_mensual(
+            dominio::evolucion::ConsultaEvolucionMensual {
+                hasta_mes: &hasta_mes,
+                meses,
+                cuenta_id,
+            },
+            &dominio::evolucion::ContextoEvolucion {
+                moneda_base: &estado.moneda_base,
+                catalogo_monedas: &estado.monedas,
+                movimientos: &movs,
+                ajustes: &ajustes,
+                tasas: &estado.tasas,
+            },
+        );
+        Ok(crate::presupuestos::evolucion_a_vista(
+            evolucion,
+            &estado.monedas,
+        ))
+    }
+
     /// Comprueba que `categoria_id` sirve para las partes de un grupo: una categoría de
     /// gasto que existe y no está archivada (RF-LIB-07). Devuelve su id canónico; el error
     /// indica el campo `categoria_id`.
@@ -1562,6 +1637,10 @@ impl CasosDeUso {
         let mut archivadas: HashSet<String> = HashSet::new();
         let mut limites: Vec<dominio::CambioLimite> = Vec::new();
         let mut movimientos: Vec<MovimientoProyectado> = Vec::new();
+        // Posición de cada movimiento en `movimientos`, para que una corrección encuentre su
+        // original sin recorrer la lista (con 50.000 movimientos, recorrerla por cada
+        // corrección costaba casi un segundo por consulta; Entrega 10).
+        let mut posicion_movimiento: HashMap<String, usize> = HashMap::new();
         let mut ajustes: Vec<AjusteProyectado> = Vec::new();
         let mut ids_de_grupo: HashSet<String> = HashSet::new();
 
@@ -1613,6 +1692,9 @@ impl CasosDeUso {
                 TIPO_MOVIMIENTO_REGISTRADO => {
                     let ev = codec::deserializar_evento_movimiento(&e.datos, &monedas)?;
                     let monto = Monto::from_evento_interno(&ev, &ev.moneda);
+                    posicion_movimiento
+                        .entry(ev.id_movimiento.clone())
+                        .or_insert(movimientos.len());
                     movimientos.push(MovimientoProyectado {
                         orden: indice,
                         movimiento: Movimiento {
@@ -1629,19 +1711,14 @@ impl CasosDeUso {
                 }
                 TIPO_MOVIMIENTO_CORREGIDO => {
                     let ev = codec::deserializar_correccion(&e.datos, &monedas)?;
-                    if let Some(orig) = movimientos
-                        .iter_mut()
-                        .find(|m| m.movimiento.id == ev.id_movimiento_original)
-                    {
-                        orig.movimiento.estado = EstadoMovimiento::Corregido;
+                    let original = posicion_movimiento.get(&ev.id_movimiento_original).copied();
+                    if let Some(i) = original {
+                        movimientos[i].movimiento.estado = EstadoMovimiento::Corregido;
                     }
                     let fecha = if e.momento_registro.len() >= 10 {
                         e.momento_registro[..10].to_string()
-                    } else if let Some(orig) = movimientos
-                        .iter()
-                        .find(|m| m.movimiento.id == ev.id_movimiento_original)
-                    {
-                        orig.movimiento.fecha.clone()
+                    } else if let Some(i) = original {
+                        movimientos[i].movimiento.fecha.clone()
                     } else {
                         "2026-10-19".to_string()
                     };
@@ -1662,6 +1739,9 @@ impl CasosDeUso {
                     let ev = parte.como_movimiento();
                     ids_de_grupo.insert(ev.id_movimiento.clone());
                     let monto = Monto::from_evento_interno(&ev, &ev.moneda);
+                    posicion_movimiento
+                        .entry(ev.id_movimiento.clone())
+                        .or_insert(movimientos.len());
                     movimientos.push(MovimientoProyectado {
                         orden: indice,
                         movimiento: Movimiento {
