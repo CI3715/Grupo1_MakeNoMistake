@@ -182,13 +182,12 @@ jobs:
       - name: Instalar SDK, build-tools y NDK
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          # El repositorio del SDK ya no publica «platforms;android-37»: la
-          # API 37 solo aparece como 37.0, 37.1 y 37.2. Se usa la API 36, la
-          # última con paquete estable de nombre plano, y el paso siguiente
-          # ajusta el proyecto generado a compileSdk/targetSdk 36.
+          # La API 37 se publica con la notación nueva de versión menor: no
+          # existe «platforms;android-37», solo 37.0, 37.1 y 37.2.
+          # build-tools 36.0.0 es el valor por defecto de AGP 9.3.1.
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-36" \
+            "platforms;android-37.2" \
             "build-tools;36.0.0" \
             "ndk;${NDK_VERSION}"
           {
@@ -212,16 +211,15 @@ jobs:
         working-directory: app
         run: |
           npm run tauri -- android init --ci --skip-targets-install
-          # El CLI de Tauri 2.12 genera compileSdk/targetSdk 37, pero el
-          # repositorio del SDK no ofrece «platforms;android-37» (solo 37.0,
-          # 37.1 y 37.2). Se compila contra la API 36 y se verifica que el
-          # reemplazo se aplicó antes de construir.
+          # El CLI de Tauri 2.12 genera compileSdk = 37 sin versión menor.
+          # Se añade compileSdkMinor = 2 para compilar contra android-37.2 y
+          # se comprueba que la línea quedó antes de construir. targetSdk se
+          # queda en 37: AGP 9.3 solo admite la API mayor.
           sed -i \
-            -e 's/^    compileSdk = 37$/    compileSdk = 36/' \
-            -e 's/^        targetSdk = 37$/        targetSdk = 36/' \
+            -e 's/^    compileSdk = 37$/    compileSdk = 37\n    compileSdkMinor = 2/' \
             src-tauri/gen/android/app/build.gradle.kts
-          grep -q '^    compileSdk = 36$' src-tauri/gen/android/app/build.gradle.kts
-          grep -q '^        targetSdk = 36$' src-tauri/gen/android/app/build.gradle.kts
+          grep -q '^    compileSdk = 37$' src-tauri/gen/android/app/build.gradle.kts
+          grep -q '^    compileSdkMinor = 2$' src-tauri/gen/android/app/build.gradle.kts
 
       - name: Compilar APK de release
         working-directory: app
