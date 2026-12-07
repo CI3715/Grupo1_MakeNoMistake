@@ -207,6 +207,11 @@ contra la 37.2; la resolución de `android-37.2` y el procesado de recursos se
 verificaron en local con Gradle 9.6.1. Si se actualiza el CLI de Tauri, hay que
 revisar esas versiones en el proyecto Android generado.
 
+En Android, `reqwest` se compila con `rustls` (`ring` y raíces de webpki)
+porque no hay OpenSSL del sistema que cross-compilar; en escritorio se
+mantiene `native-tls`. La diferencia se declara por target en
+`app/src-tauri/Cargo.toml`.
+
 ## 9. Generar los avisos localmente
 
 ```bash

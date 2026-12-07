@@ -76,7 +76,7 @@ mkdir -p "$(dirname "$APK_SALIDA")"
 echo "1) Alineando APK con zipalign..."
 "$ZIPALIGN" -f -p 4 "$APK_ENTRADA" "$APK_ALINEADO"
 
-echo "2) Firmando APK con apksigner (v1 + v2 + v3)..."
+echo "2) Firmando APK con apksigner (v2 + v3; minSdk 24)..."
 "$APKSIGNER" sign \
   --ks "$KEYSTORE_TMP" \
   --ks-key-alias "$ANDROID_KEY_ALIAS" \
@@ -89,13 +89,24 @@ echo "3) Verificando firma del APK resultante..."
 VERIFICACION="$("$APKSIGNER" verify --verbose --print-certs "$APK_SALIDA")"
 printf '%s\n' "$VERIFICACION"
 
+# Normaliza una huella SHA-256 para compararla sin depender del formato:
+# apksigner la imprime sin separadores y en minúsculas, y el equipo la define
+# con dos puntos y en mayúsculas. Se ignoran ':', espacios y mayúsculas.
+normalizar_huella() {
+  printf '%s' "$1" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]'
+}
+
 HUELLA_ESPERADA="${ANDROID_CERT_SHA256_ESPERADA:-}"
 if [ -n "$HUELLA_ESPERADA" ]; then
   HUELLA="$(printf '%s\n' "$VERIFICACION" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
-  if [ "$HUELLA" != "$HUELLA_ESPERADA" ]; then
+  if [ -z "$HUELLA" ]; then
+    echo "Error: no se encontró la huella SHA-256 del certificado en la salida de apksigner." >&2
+    exit 1
+  fi
+  if [ "$(normalizar_huella "$HUELLA")" != "$(normalizar_huella "$HUELLA_ESPERADA")" ]; then
     echo "Error: la huella SHA-256 del certificado no coincide con la del equipo." >&2
     echo "  esperada: $HUELLA_ESPERADA" >&2
-    echo "  obtenida: ${HUELLA:-(no encontrada)}" >&2
+    echo "  obtenida: $HUELLA" >&2
     echo "Instalar esta versión sobre una anterior no conservaría el libro." >&2
     exit 1
   fi

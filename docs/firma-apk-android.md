@@ -42,7 +42,9 @@ workflow invoca `scripts/firmar-apk.sh`, que:
 6. Si se define `ANDROID_CERT_SHA256_ESPERADA`, compara la huella SHA-256 del
    certificado con la de la sección 1 y aborta si no coincide. El workflow de
    release pasa la huella esperada, de modo que un keystore equivocado no puede
-   publicar un APK que rompa la actualización.
+   publicar un APK que rompa la actualización. La comparación ignora los dos
+   puntos, los espacios y las mayúsculas, porque `apksigner` imprime la huella
+   sin separadores y en minúsculas.
 
 Ejemplo de paso en `release.yml`:
 
