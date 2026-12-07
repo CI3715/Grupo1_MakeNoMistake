@@ -302,3 +302,60 @@ pub fn informe_gasto_a_vista(
         categorias,
     }
 }
+
+// ---------- Evolución mensual (Entrega 10) ----------
+
+/// Ingresos, gastos y neto de un mes, como texto en la moneda base. Si falta una tasa, el
+/// lado afectado y el neto llegan en `None` y `faltantes` dice cuáles faltan (INV-02).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MesEvolucionVista {
+    /// `AAAA-MM`.
+    pub mes: String,
+    pub ingresos: Option<String>,
+    pub gastos: Option<String>,
+    pub neto: Option<String>,
+    pub faltantes: Vec<TasaFaltantePresupuestoVista>,
+}
+
+/// Evolución mensual lista para la interfaz, del mes más antiguo al más reciente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EvolucionMensualVista {
+    pub desde_mes: String,
+    pub hasta_mes: String,
+    pub moneda_base: String,
+    pub cuenta_id: Option<String>,
+    pub meses: Vec<MesEvolucionVista>,
+    /// Totales del período; `None` si falta alguna tasa en algún mes.
+    pub total_ingresos: Option<String>,
+    pub total_gastos: Option<String>,
+    pub total_neto: Option<String>,
+}
+
+/// Traduce la evolución del dominio a su vista con los montos como texto.
+pub fn evolucion_a_vista(
+    evolucion: dominio::evolucion::EvolucionMensual,
+    catalogo_monedas: &[Moneda],
+) -> EvolucionMensualVista {
+    let decs = decimales_base(&evolucion.moneda_base, catalogo_monedas);
+    let texto = |c: dominio::evolucion::Cifra| c.mostrado.map(|d| formatear_decimal(d, decs));
+    EvolucionMensualVista {
+        meses: evolucion
+            .meses
+            .into_iter()
+            .map(|m| MesEvolucionVista {
+                ingresos: texto(m.ingresos),
+                gastos: texto(m.gastos),
+                neto: texto(m.neto),
+                faltantes: m.faltantes.into_iter().map(tasa_faltante_a_vista).collect(),
+                mes: m.mes,
+            })
+            .collect(),
+        total_ingresos: texto(evolucion.total_ingresos),
+        total_gastos: texto(evolucion.total_gastos),
+        total_neto: texto(evolucion.total_neto),
+        desde_mes: evolucion.desde_mes,
+        hasta_mes: evolucion.hasta_mes,
+        moneda_base: evolucion.moneda_base,
+        cuenta_id: evolucion.cuenta_id,
+    }
+}

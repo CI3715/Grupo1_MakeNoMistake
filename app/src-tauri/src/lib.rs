@@ -108,6 +108,7 @@ pub fn run() {
             movimientos::listar_limites,
             informes::avance_presupuestos_del_mes,
             informes::gasto_por_categoria,
+            informes::evolucion_mensual,
             categoria_grupo::categoria_del_grupo,
             categoria_grupo::elegir_categoria_grupo,
             movimientos::detalle_cuenta,
