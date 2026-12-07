@@ -174,6 +174,10 @@ jobs:
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
+        with:
+          # El paquete «tools» ya no existe en el repositorio del SDK y la
+          # acción falla si intenta instalarlo (valor por defecto).
+          packages: "platform-tools"
 
       - name: Instalar SDK, build-tools y NDK
         run: |
