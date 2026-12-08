@@ -1,0 +1,448 @@
+name: Release
+
+# Una etiqueta vX.Y.Z publica los tres instaladores desde el mismo commit.
+# El flujo completo está documentado en docs/release.md.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  NODE_VERSION: "22"
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 1. La etiqueta debe coincidir con la versión declarada en el código.
+  # ───────────────────────────────────────────────────────────────────────────
+  verificar:
+    name: Verificar etiqueta y versión
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Comprobar que vX.Y.Z coincide con package.json, tauri.conf.json y Cargo
+        id: version
+        run: |
+          python3 scripts/version-release.py verificar "$GITHUB_REF_NAME"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 2. Instalador Linux (.deb).
+  # ───────────────────────────────────────────────────────────────────────────
+  linux:
+    name: Instalador Linux (.deb)
+    needs: verificar
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Dependencias del sistema para Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libgtk-3-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf
+
+      - name: Instalar dependencias de la interfaz
+        working-directory: app
+        run: npm ci
+
+      - name: Compilar .deb
+        working-directory: app
+        run: npm run tauri -- build --bundles deb --ci
+
+      - name: Normalizar el nombre del instalador
+        run: |
+          mkdir -p dist
+          deb="$(find app/src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' | sort | head -n 1)"
+          if [ -z "$deb" ]; then
+            echo "No se generó ningún .deb" >&2
+            exit 1
+          fi
+          cp "$deb" "dist/cuentas-claras_${{ needs.verificar.outputs.version }}_amd64.deb"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-linux
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 3. Instalador Windows (.msi).
+  # ───────────────────────────────────────────────────────────────────────────
+  windows:
+    name: Instalador Windows (.msi)
+    needs: verificar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Instalar dependencias de la interfaz
+        working-directory: app
+        run: npm ci
+
+      - name: Compilar .msi
+        working-directory: app
+        run: npm run tauri -- build --bundles msi --ci
+
+      - name: Normalizar el nombre del instalador
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $msi = Get-ChildItem "app/src-tauri/target/release/bundle/msi/*.msi" |
+            Sort-Object Name | Select-Object -First 1
+          if ($null -eq $msi) {
+            Write-Error "No se generó ningún .msi"
+            exit 1
+          }
+          Copy-Item $msi.FullName "dist/cuentas-claras_${{ needs.verificar.outputs.version }}_x64.msi"
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: dist/*.msi
+          if-no-files-found: error
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 4. Instalador Android (.apk) firmado con el keystore del equipo.
+  # ───────────────────────────────────────────────────────────────────────────
+  android:
+    name: Instalador Android (.apk)
+    needs: verificar
+    runs-on: ubuntu-22.04
+    env:
+      NDK_VERSION: "29.0.13846066"
+      HUELLA_CERTIFICADO: "96:FE:0E:D8:FE:74:FD:14:62:A8:AD:65:1C:AC:D5:8E:F2:3E:6F:60:D4:2C:FE:77:41:E5:3E:6E:AB:84:85:BA"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          # El paquete «tools» ya no existe en el repositorio del SDK y la
+          # acción falla si intenta instalarlo (valor por defecto).
+          packages: "platform-tools"
+
+      - name: Instalar SDK, build-tools y NDK
+        run: |
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          # La API 37 se publica con la notación nueva de versión menor: no
+          # existe «platforms;android-37», solo 37.0, 37.1 y 37.2.
+          # build-tools 36.0.0 es el valor por defecto de AGP 9.3.1.
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37.2" \
+            "build-tools;36.0.0" \
+            "ndk;${NDK_VERSION}"
+          {
+            echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}"
+          } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Instalar dependencias de la interfaz
+        working-directory: app
+        run: npm ci
+
+      - name: Inicializar el proyecto Android
+        working-directory: app
+        run: |
+          npm run tauri -- android init --ci --skip-targets-install
+          npm run tauri -- icon src-tauri/icons/icon-android.png
+          if [ -d "src-tauri/icons/android" ]; then
+            cp -rf src-tauri/icons/android/mipmap-* src-tauri/gen/android/app/src/main/res/
+          fi
+          BG_XML="src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml"
+          mkdir -p "$(dirname "$BG_XML")"
+          cat <<'EOF' > "$BG_XML"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#121A2C</color>
+          </resources>
+          EOF
+          # El CLI de Tauri 2.12 genera compileSdk = 37 sin versión menor.
+          # Se añade compileSdkMinor = 2 para compilar contra android-37.2 y
+          # se comprueba que la línea quedó antes de construir. targetSdk se
+          # queda en 37: AGP 9.3 solo admite la API mayor.
+          sed -i \
+            -e 's/^    compileSdk = 37$/    compileSdk = 37\n    compileSdkMinor = 2/' \
+            src-tauri/gen/android/app/build.gradle.kts
+          grep -q '^    compileSdk = 37$' src-tauri/gen/android/app/build.gradle.kts
+          grep -q '^    compileSdkMinor = 2$' src-tauri/gen/android/app/build.gradle.kts
+
+      - name: Compilar APK de release
+        working-directory: app
+        run: npm run tauri -- android build --apk --ci
+
+      - name: Firmar, verificar y normalizar el APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256_ESPERADA: ${{ env.HUELLA_CERTIFICADO }}
+        run: |
+          base="app/src-tauri/gen/android/app/build/outputs/apk"
+          apk="$(find "$base" -type f -name '*universal*unsigned.apk' | sort | head -n 1)"
+          if [ -z "$apk" ]; then
+            apk="$(find "$base" -type f -name '*-unsigned.apk' | sort | head -n 1)"
+          fi
+          if [ -z "$apk" ]; then
+            apk="$(find "$base" -type f -name '*.apk' ! -name '*-aligned.apk' | sort | head -n 1)"
+          fi
+          if [ -z "$apk" ]; then
+            echo "No se generó ningún APK en $base" >&2
+            exit 1
+          fi
+          echo "APK sin firmar: $apk"
+          mkdir -p dist
+          bash scripts/firmar-apk.sh "$apk" \
+            "dist/cuentas-claras_${{ needs.verificar.outputs.version }}_universal.apk"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-android
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 5. THIRD-PARTY-NOTICES (RNF-22) desde los archivos de bloqueo.
+  # ───────────────────────────────────────────────────────────────────────────
+  avisos:
+    name: THIRD-PARTY-NOTICES
+    needs: verificar
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Descargar paquetes de npm
+        working-directory: app
+        run: npm ci --ignore-scripts
+
+      - name: Descargar crates de Rust
+        run: cargo fetch --locked --manifest-path app/src-tauri/Cargo.toml
+
+      - name: Generar THIRD-PARTY-NOTICES.md
+        run: |
+          mkdir -p dist
+          python3 scripts/generar-third-party-notices.py \
+            --salida dist/THIRD-PARTY-NOTICES.md \
+            --version "${{ needs.verificar.outputs.version }}" \
+            --commit "$GITHUB_SHA"
+          head -n 30 dist/THIRD-PARTY-NOTICES.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avisos-terceros
+          path: dist/THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 6. Publicar el GitHub Release y verificar lo publicado.
+  # ───────────────────────────────────────────────────────────────────────────
+  publicar:
+    name: Publicar y verificar Release
+    needs: [verificar, linux, windows, android, avisos]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Reunir licencia, avisos, notas y sumas SHA-256
+        env:
+          VERSION: ${{ needs.verificar.outputs.version }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          mkdir -p dist
+          cp LICENSE.md dist/LICENSE.md
+          bash scripts/generar-notas-release.sh \
+            "$GITHUB_REF_NAME" "$VERSION" "$GITHUB_SHA" > dist/notas-release.md
+
+          for archivo in \
+            "cuentas-claras_${VERSION}_amd64.deb" \
+            "cuentas-claras_${VERSION}_x64.msi" \
+            "cuentas-claras_${VERSION}_universal.apk" \
+            "THIRD-PARTY-NOTICES.md" \
+            "LICENSE.md"; do
+            if [ ! -s "dist/$archivo" ]; then
+              echo "Falta el archivo obligatorio dist/$archivo" >&2
+              exit 1
+            fi
+          done
+
+          (
+            cd dist
+            sha256sum \
+              "cuentas-claras_${VERSION}_amd64.deb" \
+              "cuentas-claras_${VERSION}_x64.msi" \
+              "cuentas-claras_${VERSION}_universal.apk" \
+              > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          cat dist/SHA256SUMS
+
+      - name: Atestiguar la procedencia de los instaladores
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/cuentas-claras_*.deb
+            dist/cuentas-claras_*.msi
+            dist/cuentas-claras_*.apk
+
+      - name: Crear o actualizar el GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verificar.outputs.version }}
+        run: |
+          set -euo pipefail
+          archivos=(
+            "dist/cuentas-claras_${VERSION}_amd64.deb"
+            "dist/cuentas-claras_${VERSION}_x64.msi"
+            "dist/cuentas-claras_${VERSION}_universal.apk"
+            "dist/LICENSE.md"
+            "dist/THIRD-PARTY-NOTICES.md"
+            "dist/SHA256SUMS"
+          )
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # Reintento del workflow: reemplaza los archivos y las notas.
+            gh release upload "$GITHUB_REF_NAME" "${archivos[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "Cuentas Claras ${VERSION}" \
+              --notes-file dist/notas-release.md \
+              --latest
+          else
+            gh release create "$GITHUB_REF_NAME" "${archivos[@]}" \
+              --verify-tag \
+              --latest \
+              --title "Cuentas Claras ${VERSION}" \
+              --notes-file dist/notas-release.md
+          fi
+
+      - name: Verificar los archivos publicados
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verificar.outputs.version }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          verificacion="$(mktemp -d)"
+          trap 'rm -rf "$verificacion"' EXIT
+          gh release download "$GITHUB_REF_NAME" --dir "$verificacion" --clobber
+
+          for archivo in \
+            "cuentas-claras_${VERSION}_amd64.deb" \
+            "cuentas-claras_${VERSION}_x64.msi" \
+            "cuentas-claras_${VERSION}_universal.apk" \
+            "LICENSE.md" \
+            "THIRD-PARTY-NOTICES.md" \
+            "SHA256SUMS"; do
+            if [ ! -s "$verificacion/$archivo" ]; then
+              echo "El Release no contiene $archivo" >&2
+              exit 1
+            fi
+          done
+
+          (
+            cd "$verificacion"
+            sha256sum -c SHA256SUMS
+          )
+
+          prueba="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
+          if [ "$prueba" != "$GITHUB_REF_NAME" ]; then
+            echo "El Release no quedó marcado como latest (último: ${prueba:-ninguno})" >&2
+            exit 1
+          fi
+
+      - name: Verificar las atestaciones de procedencia
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for archivo in dist/cuentas-claras_*.deb dist/cuentas-claras_*.msi dist/cuentas-claras_*.apk; do
+            gh attestation verify "$archivo" --repo "$GITHUB_REPOSITORY"
+          done

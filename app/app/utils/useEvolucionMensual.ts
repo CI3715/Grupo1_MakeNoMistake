@@ -16,14 +16,16 @@ export interface ControlEvolucionMensual {
 }
 
 /**
- * Lee la evolución mensual (12 meses hasta `hastaMes`) de todas las cuentas o de una. El cálculo
+ * Lee la evolución mensual (`meses` meses, por defecto 12, hasta `hastaMes`) de todas las cuentas o de una. El cálculo
  * es del núcleo; esta función solo pide y guarda. Vuelve a pedir cuando cambia un filtro o
  * `versionDatos` (tras sincronizar el libro). Funciona sin red (RNF-03).
  */
 export function useEvolucionMensual(
   hastaMes: string,
   cuentaId: string,
-  versionDatos: number = 0
+  versionDatos: number = 0,
+  /** Cuántos meses leer hasta `hastaMes`; sin valor, los 12 por defecto del núcleo. */
+  meses: number | null = null
 ): ControlEvolucionMensual {
   const [evolucion, setEvolucion] = useState<EvolucionMensualDto | null>(null);
   const [cuentas, setCuentas] = useState<CuentaDto[]>([]);
@@ -53,6 +55,7 @@ export function useEvolucionMensual(
         if (vigente) setCargando(true);
         return evolucionMensualCommand({
           hasta_mes: hastaMes,
+          meses,
           cuenta_id: cuentaId === '' ? null : cuentaId,
         });
       })
@@ -75,7 +78,7 @@ export function useEvolucionMensual(
     return () => {
       vigente = false;
     };
-  }, [hastaMes, cuentaId, version, versionDatos]);
+  }, [hastaMes, cuentaId, meses, version, versionDatos]);
 
   const reintentar = useCallback(() => setVersion((v) => v + 1), []);
 

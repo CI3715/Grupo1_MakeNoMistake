@@ -1,47 +1,29 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { MesEvolucionDto } from '../../utils/comandosInformes';
 import { fechaHoyLocal, formatearMontoTexto } from '../../utils/formato';
+import {
+  MESES_MAXIMOS_INFORME,
+  ajustarRangoDeMeses,
+  cantidadDeMeses,
+  gruposDeEvolucion,
+  mesesAtras,
+} from '../../utils/informesVista';
 import { nombreDelMes, textoTasaFaltante } from '../../utils/presupuestosVista';
 import { temaCategorias } from '../../utils/temaCategorias';
 import { useEvolucionMensual } from '../../utils/useEvolucionMensual';
 import { BotonAccion } from '../social/BotonAccion';
 import { EncabezadoPantalla } from '../social/EncabezadoPantalla';
 import { EstadoCargando } from '../social/EstadoCargando';
+import { EstadoVacioSocial } from '../social/EstadoVacioSocial';
 import { Tarjeta } from '../social/Tarjeta';
 import { IconoAlerta } from '../Iconos';
+import { GraficaBarrasAgrupadas, esMontoCero } from '../graficas';
 
 interface Props {
   modoOscuro: boolean;
   /** Sube tras sincronizar el libro: se vuelve a leer. */
   versionDatos?: number;
-}
-
-/**
- * Escala de las barras: SOLO presentación. Convierte el texto que envió el núcleo en un número
- * para saber qué tan larga dibujar cada barra frente al mes más alto. Ningún monto que se muestra
- * sale de aquí: los textos en pantalla son los del núcleo, sin sumar ni restar (INV-03).
- */
-function largoBarra(monto: string | null, maximo: number): number {
-  if (monto === null || maximo <= 0) return 0;
-  const valor = Number(monto);
-  return Number.isFinite(valor) && valor > 0 ? Math.round((valor / maximo) * 100) : 0;
-}
-
-function maximoDeLasBarras(meses: MesEvolucionDto[]): number {
-  return meses.reduce((max, m) => {
-    const i = m.ingresos === null ? 0 : Number(m.ingresos);
-    const g = m.gastos === null ? 0 : Number(m.gastos);
-    return Math.max(max, Number.isFinite(i) ? i : 0, Number.isFinite(g) ? g : 0);
-  }, 0);
-}
-
-/** «2026-11» → «nov. 2026» para la columna estrecha de la tabla. */
-function mesCorto(mes: string): string {
-  const nombre = nombreDelMes(mes);
-  const m = /^(\p{L}+) de (\d{4})$/u.exec(nombre);
-  return m ? `${m[1].slice(0, 3)}. ${m[2]}` : mes;
 }
 
 /**
@@ -55,21 +37,42 @@ export function PantallaEvolucionMensual({ modoOscuro, versionDatos = 0 }: Props
   const tema = temaCategorias(modoOscuro);
   // El mes en curso se fija al abrir la pantalla (el render no debe leer el reloj).
   const [mesEnCurso] = useState(() => fechaHoyLocal().slice(0, 7));
+  const [desdePorDefecto] = useState(() => mesesAtras(mesEnCurso, 11));
   const [hastaMes, setHastaMes] = useState(mesEnCurso);
+  const [desdeMes, setDesdeMes] = useState(desdePorDefecto);
   const [cuentaId, setCuentaId] = useState('');
   const { evolucion, cuentas, cargando, error, reintentar } = useEvolucionMensual(
     hastaMes,
     cuentaId,
-    versionDatos
+    versionDatos,
+    cantidadDeMeses(desdeMes, hastaMes)
   );
+
+  /** Cambia un extremo del rango y deja el otro dentro de lo que el núcleo acepta (1 a 60 meses). */
+  const cambiarRango = (cambio: 'desde' | 'hasta', valor: string) => {
+    if (!valor) return;
+    const nuevo = ajustarRangoDeMeses(
+      cambio === 'desde' ? valor : desdeMes,
+      cambio === 'hasta' ? valor : hastaMes,
+      cambio
+    );
+    setDesdeMes(nuevo.desde);
+    setHastaMes(nuevo.hasta);
+  };
 
   const claseCampo = `w-full min-w-0 border px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 ${tema.campo}`;
   const moneda = evolucion?.moneda_base ?? '';
-  const maximo = evolucion ? maximoDeLasBarras(evolucion.meses) : 0;
   // El signo lo decide el núcleo: solo se mira si el texto empieza por «-».
   const claseNeto = (neto: string | null) =>
     neto === null ? tema.apagado : neto.startsWith('-') ? tema.negativo : tema.positivo;
   const mesesConFaltantes = evolucion ? evolucion.meses.filter((m) => m.faltantes.length > 0) : [];
+  // Sin ingresos ni gastos en ningún mes del rango (y sin tasas pendientes): no hay nada que graficar.
+  const sinMovimientos =
+    evolucion !== null &&
+    evolucion.meses.every(
+      (m) => m.faltantes.length === 0 && esMontoCero(m.ingresos) && esMontoCero(m.gastos)
+    );
+  const esRangoPorDefecto = hastaMes === mesEnCurso && desdeMes === desdePorDefecto;
 
   return (
     <div className="space-y-5">
@@ -84,7 +87,20 @@ export function PantallaEvolucionMensual({ modoOscuro, versionDatos = 0 }: Props
       />
 
       <Tarjeta modoOscuro={modoOscuro} titulo="Filtros">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="evolucion-desde" className={`mb-1 block text-xs font-semibold ${tema.textoSuave}`}>
+              Desde el mes
+            </label>
+            <input
+              id="evolucion-desde"
+              type="month"
+              value={desdeMes}
+              max={hastaMes}
+              onChange={(e) => cambiarRango('desde', e.target.value)}
+              className={claseCampo}
+            />
+          </div>
           <div>
             <label htmlFor="evolucion-hasta" className={`mb-1 block text-xs font-semibold ${tema.textoSuave}`}>
               Hasta el mes
@@ -93,7 +109,8 @@ export function PantallaEvolucionMensual({ modoOscuro, versionDatos = 0 }: Props
               id="evolucion-hasta"
               type="month"
               value={hastaMes}
-              onChange={(e) => e.target.value && setHastaMes(e.target.value)}
+              min={desdeMes}
+              onChange={(e) => cambiarRango('hasta', e.target.value)}
               className={claseCampo}
             />
           </div>
@@ -116,10 +133,20 @@ export function PantallaEvolucionMensual({ modoOscuro, versionDatos = 0 }: Props
             </select>
           </div>
         </div>
-        {hastaMes !== mesEnCurso && (
+        <p className={`mt-3 text-[11px] ${tema.textoSuave}`}>
+          El rango puede abarcar hasta {MESES_MAXIMOS_INFORME} meses. Por defecto se muestran los últimos 12.
+        </p>
+        {!esRangoPorDefecto && (
           <div className="mt-3">
-            <BotonAccion modoOscuro={modoOscuro} variante="secundario" onClick={() => setHastaMes(mesEnCurso)}>
-              Volver al mes en curso
+            <BotonAccion
+              modoOscuro={modoOscuro}
+              variante="secundario"
+              onClick={() => {
+                setDesdeMes(desdePorDefecto);
+                setHastaMes(mesEnCurso);
+              }}
+            >
+              Volver a los últimos 12 meses
             </BotonAccion>
           </div>
         )}
@@ -138,7 +165,15 @@ export function PantallaEvolucionMensual({ modoOscuro, versionDatos = 0 }: Props
         <EstadoCargando modoOscuro={modoOscuro} que="la evolución mensual" />
       )}
 
-      {evolucion !== null && !error && (
+      {evolucion !== null && !error && sinMovimientos && (
+        <EstadoVacioSocial
+          modoOscuro={modoOscuro}
+          titulo="No hay ingresos ni gastos en este rango"
+          texto="Prueba con otros meses u otra cuenta. Las transferencias entre tus cuentas no cuentan como ingreso ni gasto."
+        />
+      )}
+
+      {evolucion !== null && !error && !sinMovimientos && (
         <div className="space-y-4" aria-busy={cargando || undefined}>
           <div className="grid gap-3 sm:grid-cols-3">
             {(
@@ -174,63 +209,15 @@ export function PantallaEvolucionMensual({ modoOscuro, versionDatos = 0 }: Props
           )}
 
           <Tarjeta modoOscuro={modoOscuro} titulo="Mes a mes">
-            <div className="contenedor-tabla">
-              <table className="tabla-fluida w-full text-xs">
-                <caption className="sr-only">
-                  Ingresos, gastos y neto de cada mes en {moneda}. Las transferencias no cuentan.
-                </caption>
-                <thead>
-                  <tr className={tema.textoSuave}>
-                    <th scope="col" className="py-2 pr-3 text-left font-semibold">Mes</th>
-                    <th scope="col" className="py-2 pr-3 text-left font-semibold">Comparación</th>
-                    <th scope="col" className="py-2 pr-3 text-right font-semibold">Ingresos</th>
-                    <th scope="col" className="py-2 pr-3 text-right font-semibold">Gastos</th>
-                    <th scope="col" className="py-2 text-right font-semibold">Neto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...evolucion.meses].reverse().map((m) => (
-                    <tr key={m.mes} className={`border-t ${tema.linea}`}>
-                      <th scope="row" className="py-2 pr-3 text-left font-semibold whitespace-nowrap">
-                        <span title={nombreDelMes(m.mes)}>{mesCorto(m.mes)}</span>
-                        {m.faltantes.length > 0 && (
-                          <IconoAlerta className="ml-1 inline h-3.5 w-3.5 align-text-bottom text-amber-500" />
-                        )}
-                      </th>
-                      <td data-etiqueta="Comparación" className="w-1/3 py-2 pr-3">
-                        <div className="space-y-1">
-                          <progress
-                            className="barra-avance"
-                            data-estado="ingreso"
-                            value={largoBarra(m.ingresos, maximo)}
-                            max={100}
-                            aria-label={`Ingresos de ${nombreDelMes(m.mes)}`}
-                          />
-                          <progress
-                            className="barra-avance"
-                            data-estado="gasto"
-                            value={largoBarra(m.gastos, maximo)}
-                            max={100}
-                            aria-label={`Gastos de ${nombreDelMes(m.mes)}`}
-                          />
-                        </div>
-                      </td>
-                      <td data-etiqueta="Ingresos" className="py-2 pr-3 text-right whitespace-nowrap">
-                        {m.ingresos !== null ? formatearMontoTexto(m.ingresos, moneda) : 'Sin calcular'}
-                      </td>
-                      <td data-etiqueta="Gastos" className="py-2 pr-3 text-right whitespace-nowrap">
-                        {m.gastos !== null ? formatearMontoTexto(m.gastos, moneda) : 'Sin calcular'}
-                      </td>
-                      <td data-etiqueta="Neto" className={`py-2 text-right font-semibold whitespace-nowrap ${claseNeto(m.neto)}`}>
-                        {m.neto !== null ? formatearMontoTexto(m.neto, moneda) : 'Sin calcular'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <GraficaBarrasAgrupadas
+              modoOscuro={modoOscuro}
+              titulo={`Ingresos, gastos y neto de cada mes en ${moneda}`}
+              grupos={gruposDeEvolucion(evolucion.meses)}
+              moneda={moneda}
+              tablaAbierta
+            />
             <p className={`mt-3 text-xs ${tema.textoSuave}`}>
-              Verde: ingresos · Rojo: gastos. Las transferencias entre tus cuentas no cuentan como ingreso ni gasto.
+              Las transferencias entre tus cuentas no cuentan como ingreso ni gasto.
             </p>
           </Tarjeta>
         </div>
