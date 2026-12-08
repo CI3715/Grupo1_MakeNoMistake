@@ -117,16 +117,16 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
 
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full min-w-0 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 dark:border-gray-800 pb-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Resumen de Patrimonio</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Resumen de Patrimonio</h1>
           <p className="text-xs text-gray-400 mt-0.5">
             Estado de activos y total consolidado según tasas registradas.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="fecha-consulta" className="text-xs font-semibold text-gray-400">
             Fecha de consulta:
           </label>
@@ -286,11 +286,11 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
       ) : datosPatrimonio ? (
         <div className="space-y-6">
           {datosPatrimonio.total !== null ? (
-            <div className="p-6 rounded-2xl bg-gradient-to-r from-purple-700 to-indigo-800 text-white shadow-lg border border-purple-600/30">
+            <div className="min-w-0 p-4 rounded-tarjeta bg-marca-700 text-white shadow-lg border border-purple-600/30">
               <h2 className="text-xs uppercase tracking-wider text-purple-200 font-bold">
                 Patrimonio Total Consolidado ({datosPatrimonio.moneda_base})
               </h2>
-              <div className="text-3xl font-extrabold mt-2">
+              <div className="text-2xl sm:text-3xl font-extrabold mt-2">
                 {formatearMontoTexto(datosPatrimonio.total, datosPatrimonio.moneda_base)}
               </div>
 
@@ -300,7 +300,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
                   {datosPatrimonio.tasas_usadas.map((t) => (
                     <div
                       key={`${t.moneda_origen}-${t.moneda_destino}-${t.fecha}`}
-                      className="flex items-center gap-2"
+                      className="flex flex-wrap items-center gap-2"
                     >
                       <span>
                         • 1 {t.moneda_origen} = {formatearMontoTexto(t.valor, t.moneda_destino)} (
@@ -330,9 +330,9 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
             </div>
           )}
 
-          <div className={`p-5 rounded-2xl border shadow-sm ${bgCard}`}>
+          <div className="tarjeta">
             <h3 className="text-sm font-bold mb-3">Subtotales por Moneda</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3">
               {datosPatrimonio.subtotales.length === 0 ? (
                 <p className="text-xs text-gray-400 col-span-full">No hay subtotales disponibles.</p>
               ) : (
@@ -363,7 +363,7 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
               </div>
               <div className="divide-y divide-gray-200 dark:divide-gray-800">
                 {datosPatrimonio.cuentas.map((cta) => (
-                  <div key={cta.id} className="p-4 flex justify-between items-center">
+                  <div key={cta.id} className="p-3 sm:p-4 flex flex-wrap justify-between items-center gap-2">
                     <div>
                       <span className="font-bold text-sm">{cta.nombre}</span>
                       <span className="ml-2 text-xs font-mono text-gray-400">({cta.moneda})</span>

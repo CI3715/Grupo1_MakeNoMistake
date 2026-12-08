@@ -736,3 +736,10 @@ export const IconoEvolucion: React.FC<IconoProps> = ({
     <path d="M7 15l4-4 3 3 5-6" />
   </svg>
 );
+
+export const IconoInfo: React.FC<{ className?: string }> = ({ className }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v6M12 7.5v.01" />
+  </svg>
+);

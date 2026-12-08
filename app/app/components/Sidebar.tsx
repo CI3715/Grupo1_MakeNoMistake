@@ -17,6 +17,7 @@ import {
   IconoGrupos,
   IconoCopiaSeguridad,
   IconoSincronizacion,
+  IconoInfo,
   IconoSol,
   IconoLuna,
   IconoMenu,
@@ -59,6 +60,7 @@ const SECCIONES: Seccion[] = [
   { id: 'grupos', etiqueta: 'Grupos', Icono: IconoGrupos },
   { id: 'copia-seguridad', etiqueta: 'Copia de seguridad', Icono: IconoCopiaSeguridad },
   { id: 'sincronizacion-libro', etiqueta: 'Sincronización', Icono: IconoSincronizacion },
+  { id: 'acerca-de', etiqueta: 'Acerca de', Icono: IconoInfo },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({

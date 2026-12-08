@@ -15,6 +15,7 @@ import { PantallaSesion } from './components/sesion/PantallaSesion';
 import { PantallaSocial } from './components/social/PantallaSocial';
 import { PantallaCopiaSeguridad } from './components/copia/PantallaCopiaSeguridad';
 import { PantallaSincronizacionLibro } from './components/sincronizacionLibro/PantallaSincronizacionLibro';
+import { PantallaAcercaDe } from './components/PantallaAcercaDe';
 import { BienvenidaPrimerAcceso } from './components/sesion/BienvenidaPrimerAcceso';
 import { AvisoSesionVencida } from './components/sesion/AvisoSesionVencida';
 import { useSesion } from './utils/useSesion';
@@ -162,6 +163,7 @@ export default function Home() {
               <PantallaSincronizacionLibro modoOscuro={modoOscuro} control={sincronizacionLibro} />
             )}
           </Fragment>
+          {pantallaActual === 'acerca-de' && <PantallaAcercaDe modoOscuro={modoOscuro} />}
           {(pantallaActual === 'inicio-sesion' ||
             pantallaActual === 'registro' ||
             pantallaActual === 'perfil') && (
