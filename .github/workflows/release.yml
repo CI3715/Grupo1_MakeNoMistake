@@ -211,6 +211,18 @@ jobs:
         working-directory: app
         run: |
           npm run tauri -- android init --ci --skip-targets-install
+          npm run tauri -- icon src-tauri/icons/icon-android.png
+          if [ -d "src-tauri/icons/android" ]; then
+            cp -rf src-tauri/icons/android/mipmap-* src-tauri/gen/android/app/src/main/res/
+          fi
+          BG_XML="src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml"
+          mkdir -p "$(dirname "$BG_XML")"
+          cat <<'EOF' > "$BG_XML"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#121A2C</color>
+          </resources>
+          EOF
           # El CLI de Tauri 2.12 genera compileSdk = 37 sin versión menor.
           # Se añade compileSdkMinor = 2 para compilar contra android-37.2 y
           # se comprueba que la línea quedó antes de construir. targetSdk se
