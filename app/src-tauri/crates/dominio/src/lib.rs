@@ -8,6 +8,7 @@
 
 pub mod diccionario;
 pub mod division;
+pub mod evolucion;
 pub mod informes;
 pub mod presupuestos;
 pub mod sugerencias;

@@ -19,7 +19,7 @@ export function Tarjeta({ modoOscuro, titulo, descripcion, acciones, children }:
   return (
     <section
       aria-labelledby={idTitulo}
-      className={`min-w-0 rounded-2xl border p-5 shadow-sm ${tema.tarjeta}`}
+      className={`min-w-0 rounded-2xl border p-3 sm:p-4 shadow-sm ${tema.tarjeta}`}
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">

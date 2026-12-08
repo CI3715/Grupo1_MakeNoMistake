@@ -130,6 +130,15 @@
     --barra-color: #f43f5e;
   }
 
+  /* Evolución mensual (Entrega 10): una barra de ingresos y otra de gastos por mes. */
+  .barra-avance[data-estado='ingreso'] {
+    --barra-color: #10b981;
+  }
+
+  .barra-avance[data-estado='gasto'] {
+    --barra-color: #f43f5e;
+  }
+
   .barra-avance::-webkit-progress-bar {
     background-color: var(--barra-fondo);
   }
@@ -228,5 +237,23 @@
   /* Filas de lista con realce al pasar el cursor. */
   .fila-hover:hover {
     background-color: var(--fila-hover);
+  }
+}
+
+/* Ventana fluida (Entrega 10): los textos largos bajan de línea y las tablas se apilan. */
+@layer base {
+  body { overflow-wrap: anywhere; }
+}
+
+@layer components {
+  .contenedor-tabla { container-type: inline-size; }
+
+  @container (max-width: 39.99rem) {
+    .tabla-fluida, .tabla-fluida tbody, .tabla-fluida tr { display: block; }
+    .tabla-fluida thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .tabla-fluida tr { padding-block: 0.5rem; }
+    .tabla-fluida :is(td, tbody th) { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; width: 100%; padding: 0.2rem 0; text-align: right; white-space: normal; }
+    .tabla-fluida td::before { content: attr(data-etiqueta); color: var(--texto-suave); text-align: left; }
+    .tabla-fluida td > div { width: 60%; }
   }
 }

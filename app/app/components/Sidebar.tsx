@@ -12,10 +12,12 @@ import {
   IconoCategorias,
   IconoPresupuesto,
   IconoGastoCategoria,
+  IconoEvolucion,
   IconoAmigos,
   IconoGrupos,
   IconoCopiaSeguridad,
   IconoSincronizacion,
+  IconoInfo,
   IconoSol,
   IconoLuna,
   IconoMenu,
@@ -53,10 +55,12 @@ const SECCIONES: Seccion[] = [
   { id: 'categorias', etiqueta: 'Categorías', Icono: IconoCategorias },
   { id: 'presupuestos', etiqueta: 'Presupuestos', Icono: IconoPresupuesto },
   { id: 'gasto-categoria', etiqueta: 'Gasto por categoría', Icono: IconoGastoCategoria },
+  { id: 'evolucion-mensual', etiqueta: 'Evolución mensual', Icono: IconoEvolucion },
   { id: 'amigos', etiqueta: 'Amigos', Icono: IconoAmigos },
   { id: 'grupos', etiqueta: 'Grupos', Icono: IconoGrupos },
   { id: 'copia-seguridad', etiqueta: 'Copia de seguridad', Icono: IconoCopiaSeguridad },
   { id: 'sincronizacion-libro', etiqueta: 'Sincronización', Icono: IconoSincronizacion },
+  { id: 'acerca-de', etiqueta: 'Acerca de', Icono: IconoInfo },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({

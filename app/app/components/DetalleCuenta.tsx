@@ -152,7 +152,7 @@ export default function DetalleCuenta({
       {/* HISTORIAL + NUEVA CATEGORÍA + FORMULARIO */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Columna Izquierda: Tabla e Inserción de Categoría */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 lg:col-span-2 space-y-6">
           {/* Tabla de Movimientos con Scroll Horizontal Blindado */}
           <div className={`p-5 rounded-2xl border shadow-sm ${bgCard}`}>
             <h3 className="text-sm font-bold mb-4">Historial de Movimientos</h3>
@@ -162,8 +162,8 @@ export default function DetalleCuenta({
                 No hay movimientos registrados aún en esta cuenta.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse min-w-[600px]">
+              <div className="contenedor-tabla">
+                <table className="tabla-fluida w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-gray-700/60 text-gray-400 font-semibold uppercase text-[10px] tracking-wider">
                       <th className="pb-2.5 pr-2">Fecha</th>
@@ -177,12 +177,13 @@ export default function DetalleCuenta({
                   <tbody className="divide-y divide-gray-800">
                     {movimientos.map((m) => (
                       <tr key={m.id} className="hover:bg-white/5 transition-colors">
-                        <td className="py-3 pr-2 text-gray-400 whitespace-nowrap">{m.fecha}</td>
-                        <td className="py-3 px-2 font-medium whitespace-nowrap">{m.categoria}</td>
-                        <td className="py-3 px-2 text-gray-400 max-w-[120px] truncate" title={m.nota}>
+                        <td data-etiqueta="Fecha" className="py-3 pr-2 text-gray-400 whitespace-nowrap">{m.fecha}</td>
+                        <td data-etiqueta="Categoría" className="py-3 px-2 font-medium">{m.categoria}</td>
+                        <td data-etiqueta="Nota" className="py-3 px-2 text-gray-400" title={m.nota}>
                           {m.nota || '—'}
                         </td>
                         <td
+                          data-etiqueta="Monto"
                           className={`py-3 px-2 text-right font-bold whitespace-nowrap ${
                             m.tipo === 'Gasto' ? 'text-rose-400' : 'text-emerald-400'
                           }`}
@@ -190,7 +191,7 @@ export default function DetalleCuenta({
                           {m.tipo === 'Gasto' ? `- ${cuenta.simbolo}` : `+ ${cuenta.simbolo}`}{' '}
                           {m.monto.toFixed(2)}
                         </td>
-                        <td className="py-3 px-2 text-center whitespace-nowrap">
+                        <td data-etiqueta="Estado" className="py-3 px-2 text-center">
                           {m.relacion === 'Corregido' ? (
                             <span className="bg-amber-950/60 text-amber-300 border border-amber-800/40 text-[10px] font-bold px-2 py-0.5 rounded-md">
                               Corregido
@@ -203,7 +204,7 @@ export default function DetalleCuenta({
                             <span className="text-[11px] text-gray-400">Normal</span>
                           )}
                         </td>
-                        <td className="py-3 pl-2 text-right whitespace-nowrap">
+                        <td data-etiqueta="Acción" className="py-3 pl-2 text-right">
                           <button
                             onClick={() => onCorregir(m)}
                             className="bg-purple-600 hover:bg-purple-700 text-white text-[11px] px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer"

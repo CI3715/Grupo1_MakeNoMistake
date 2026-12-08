@@ -14,9 +14,9 @@
 
 use rust_decimal::Decimal;
 
+use crate::evolucion::{Valorador, efectos_por_movimiento, monto_vigente};
 use crate::presupuestos::{
-    ContextoPresupuesto, GastoDelMes, NodoCategoria, TasaFaltante, monto_vigente_gasto,
-    redondear_para_mostrar, valorar_gasto_en_fecha,
+    ContextoPresupuesto, NodoCategoria, TasaFaltante, redondear_para_mostrar,
 };
 use crate::{EstadoMovimiento, TipoMovimiento};
 
@@ -132,6 +132,10 @@ pub fn calcular_gasto_por_categoria(
         .unwrap_or(2);
 
     // Orden de aparición de cada raíz y cada subcategoría, para recorrer en un orden fijo.
+    // Correcciones indexadas por movimiento y tasa de cada (moneda, fecha) buscada una sola
+    // vez: el informe de un año con 50.000 movimientos recorre el libro una vez (Entrega 10).
+    let efectos = efectos_por_movimiento(ctx.ajustes);
+    let mut valorador = Valorador::nuevo(ctx.moneda_base, ctx.tasas);
     let mut raices: Vec<(String, Suma)> = Vec::new();
     let mut subcategorias: Vec<(String, String, Suma)> = Vec::new();
 
@@ -144,19 +148,11 @@ pub fn calcular_gasto_por_categoria(
         {
             continue;
         }
-        let monto_vigente = monto_vigente_gasto(mov, ctx.ajustes);
-        if monto_vigente.is_zero() {
+        let vigente = monto_vigente(mov, &efectos);
+        if vigente.is_zero() {
             continue;
         }
-        let gasto = GastoDelMes {
-            id_movimiento: mov.id.clone(),
-            id_categoria: mov.id_categoria.clone(),
-            fecha: mov.fecha.clone(),
-            moneda: mov.moneda().codigo.clone(),
-            monto_vigente,
-        };
-        let valor = valorar_gasto_en_fecha(&gasto, ctx.moneda_base, ctx.tasas)
-            .map(|v| v.monto_en_moneda_base);
+        let valor = valorador.valorar(vigente, &mov.moneda().codigo, &mov.fecha);
 
         let raiz = raiz_de(&mov.id_categoria, ctx.categorias);
         let indice = match raices.iter().position(|(id, _)| id == &raiz) {

@@ -10,10 +10,12 @@ import { PantallaPatrimonio } from './components/PantallaPatrimonio';
 import { PantallaCategorias } from './components/categorias/PantallaCategorias';
 import { PantallaPresupuestos } from './components/presupuestos/PantallaPresupuestos';
 import { PantallaGastoPorCategoria } from './components/gastoCategoria/PantallaGastoPorCategoria';
+import { PantallaEvolucionMensual } from './components/evolucion/PantallaEvolucionMensual';
 import { PantallaSesion } from './components/sesion/PantallaSesion';
 import { PantallaSocial } from './components/social/PantallaSocial';
 import { PantallaCopiaSeguridad } from './components/copia/PantallaCopiaSeguridad';
 import { PantallaSincronizacionLibro } from './components/sincronizacionLibro/PantallaSincronizacionLibro';
+import { PantallaAcercaDe } from './components/PantallaAcercaDe';
 import { BienvenidaPrimerAcceso } from './components/sesion/BienvenidaPrimerAcceso';
 import { AvisoSesionVencida } from './components/sesion/AvisoSesionVencida';
 import { useSesion } from './utils/useSesion';
@@ -140,6 +142,9 @@ export default function Home() {
             {pantallaActual === 'gasto-categoria' && (
               <PantallaGastoPorCategoria modoOscuro={modoOscuro} versionDatos={sincronizacion.versionDatos} />
             )}
+            {pantallaActual === 'evolucion-mensual' && (
+              <PantallaEvolucionMensual modoOscuro={modoOscuro} versionDatos={sincronizacion.versionDatos} />
+            )}
             {(pantallaActual === 'amigos' || pantallaActual === 'grupos') && (
               <PantallaSocial
                 modoOscuro={modoOscuro}
@@ -158,6 +163,7 @@ export default function Home() {
               <PantallaSincronizacionLibro modoOscuro={modoOscuro} control={sincronizacionLibro} />
             )}
           </Fragment>
+          {pantallaActual === 'acerca-de' && <PantallaAcercaDe modoOscuro={modoOscuro} />}
           {(pantallaActual === 'inicio-sesion' ||
             pantallaActual === 'registro' ||
             pantallaActual === 'perfil') && (

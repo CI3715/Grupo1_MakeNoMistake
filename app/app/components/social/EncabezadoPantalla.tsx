@@ -24,12 +24,12 @@ export function EncabezadoPantalla({ modoOscuro, titulo, subtitulo, acciones }: 
   }, []);
 
   return (
-    <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h1
           ref={ref}
           tabIndex={-1}
-          className="text-2xl font-bold tracking-tight focus:outline-none"
+          className="text-xl sm:text-2xl font-bold tracking-tight focus:outline-none"
         >
           {titulo}
         </h1>

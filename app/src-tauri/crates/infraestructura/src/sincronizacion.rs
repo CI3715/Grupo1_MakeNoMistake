@@ -16,7 +16,7 @@ use aplicacion::puertos::{ErrorRepositorio, EventoRegistrado};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::insertar_evento;
-use crate::repositorios::proyectar_evento;
+use crate::repositorios::{SaldosPendientes, proyectar_evento_diferido};
 
 const CLAVE_CURSOR: &str = "sync_cursor";
 const CLAVE_ULTIMA: &str = "sync_ultima";
@@ -315,6 +315,7 @@ impl SincronizacionSqlite {
         let mut conn = self.conn.lock().map_err(error)?;
         let tx = conn.transaction().map_err(error)?;
 
+        let mut saldos = SaldosPendientes::default();
         for e in &lote.eventos {
             let nuevo = insertar_evento(
                 &tx,
@@ -326,9 +327,10 @@ impl SincronizacionSqlite {
             )
             .map_err(error)?;
             if nuevo {
-                proyectar_evento(&tx, e)?;
+                proyectar_evento_diferido(&tx, e, &mut saldos)?;
             }
         }
+        saldos.recalcular(&tx)?;
         for p in &lote.pendientes_nuevas {
             tx.execute(
                 "INSERT OR IGNORE INTO partes_pendientes

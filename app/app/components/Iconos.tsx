@@ -713,3 +713,33 @@ export const IconoGastoCategoria: React.FC<IconoProps> = ({
     <path d="M22 12A10 10 0 0 0 12 2v10z" />
   </svg>
 );
+
+export const IconoEvolucion: React.FC<IconoProps> = ({
+  className = 'w-4 h-4',
+  size,
+  strokeWidth = 1.75,
+  'aria-hidden': ariaHidden = true,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden={ariaHidden}
+  >
+    <path d="M3 3v18h18" />
+    <path d="M7 15l4-4 3 3 5-6" />
+  </svg>
+);
+
+export const IconoInfo: React.FC<{ className?: string }> = ({ className }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v6M12 7.5v.01" />
+  </svg>
+);

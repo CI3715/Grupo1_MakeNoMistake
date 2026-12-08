@@ -2,6 +2,7 @@
 //!
 //!   avance_presupuestos_del_mes   avance de todos los límites vigentes en un mes
 //!   gasto_por_categoria           gasto de un rango de fechas por categoría y subcategoría
+//!   evolucion_mensual             ingresos, gastos y neto de cada mes (Entrega 10)
 //!
 //! Solo traducen DTO ↔ casos de uso: el cálculo (tasa de la fecha de cada gasto, redondeo
 //! único, tasas faltantes) es del núcleo. Funcionan sin red y sin sesión (RNF-03, INV-16).
@@ -9,12 +10,14 @@
 use std::sync::Mutex;
 
 use aplicacion::CasosDeUso;
-use aplicacion::presupuestos::{AvancePresupuestoVista, InformeGastoCategoriaVista};
+use aplicacion::presupuestos::{
+    AvancePresupuestoVista, EvolucionMensualVista, InformeGastoCategoriaVista,
+};
 use tauri::State;
 
 use crate::EstadoCasosDeUso;
 use crate::cuentas::bloquear;
-use crate::dto::{ConsultaAvanceDto, ConsultaGastoCategoriaDto, ErroresDto};
+use crate::dto::{ConsultaAvanceDto, ConsultaEvolucionDto, ConsultaGastoCategoriaDto, ErroresDto};
 
 pub(crate) fn avance_del_mes(
     casos: &Mutex<CasosDeUso>,
@@ -40,6 +43,19 @@ pub(crate) fn gasto_por_categoria_en(
         .map_err(ErroresDto::from)
 }
 
+pub(crate) fn evolucion_mensual_en(
+    casos: &Mutex<CasosDeUso>,
+    datos: ConsultaEvolucionDto,
+) -> Result<EvolucionMensualVista, ErroresDto> {
+    bloquear(casos)
+        .evolucion_mensual(
+            datos.hasta_mes.as_deref(),
+            datos.meses,
+            datos.cuenta_id.as_deref(),
+        )
+        .map_err(ErroresDto::from)
+}
+
 /// Avance de los presupuestos del mes (`AAAA-MM`); sin mes, el en curso (RF-PRE-02).
 /// Se invoca con `invoke('avance_presupuestos_del_mes', { datos: { mes } })`.
 #[tauri::command]
@@ -58,6 +74,16 @@ pub fn gasto_por_categoria(
     datos: ConsultaGastoCategoriaDto,
 ) -> Result<InformeGastoCategoriaVista, ErroresDto> {
     gasto_por_categoria_en(&estado, datos)
+}
+
+/// Ingresos, gastos y neto de cada mes, 12 meses hacia atrás por defecto (Entrega 10).
+/// Se invoca con `invoke('evolucion_mensual', { datos: { hasta_mes, meses, cuenta_id } })`.
+#[tauri::command]
+pub fn evolucion_mensual(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: Option<ConsultaEvolucionDto>,
+) -> Result<EvolucionMensualVista, ErroresDto> {
+    evolucion_mensual_en(&estado, datos.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -191,5 +217,61 @@ mod pruebas {
             },
         ));
         assert!(antes.is_empty());
+    }
+
+    #[test]
+    fn la_evolucion_viaja_con_los_campos_que_espera_la_interfaz() {
+        let (casos, _) = casos_con_un_gasto();
+        let mes = bloquear(&casos).mes_en_curso();
+        let evo = bien(evolucion_mensual_en(
+            &casos,
+            ConsultaEvolucionDto::default(),
+        ));
+        assert_eq!(evo.meses.len(), 12);
+        assert_eq!(evo.hasta_mes, mes);
+        let json = serde_json::to_value(&evo).unwrap();
+        for campo in [
+            "desde_mes",
+            "hasta_mes",
+            "moneda_base",
+            "cuenta_id",
+            "meses",
+            "total_ingresos",
+            "total_gastos",
+            "total_neto",
+        ] {
+            assert!(json.get(campo).is_some(), "falta {campo}");
+        }
+        let ultimo = &json["meses"][11];
+        for campo in ["mes", "ingresos", "gastos", "neto", "faltantes"] {
+            assert!(ultimo.get(campo).is_some(), "falta {campo} en el mes");
+        }
+        assert_eq!(ultimo["gastos"], "12.30");
+        assert_eq!(ultimo["neto"], "-12.30");
+    }
+
+    #[test]
+    fn la_evolucion_rechaza_mes_meses_y_cuenta_invalidos_con_su_campo() {
+        let (casos, _) = casos_con_un_gasto();
+        let r = evolucion_mensual_en(
+            &casos,
+            ConsultaEvolucionDto {
+                hasta_mes: Some("2026-13".into()),
+                meses: Some(0),
+                cuenta_id: Some("no-existe".into()),
+            },
+        );
+        let campos: Vec<Option<String>> = match r {
+            Ok(_) => panic!("se esperaba un error"),
+            Err(e) => e.errores.into_iter().map(|x| x.campo).collect(),
+        };
+        assert_eq!(
+            campos,
+            vec![
+                Some("hasta_mes".to_string()),
+                Some("meses".to_string()),
+                Some("cuenta_id".to_string())
+            ]
+        );
     }
 }

@@ -21,6 +21,7 @@ Este directorio contiene las Architecture Decision Records (ADRs) del proyecto.
 - [ADR-016: PostgreSQL con Docker Compose y Supabase para el servidor](./ADR-016-postgresql-con-docker-compose-y-supabase.md) — sustituye las partes de ADR-009 sobre Neon y sobre el clúster local como única forma de desarrollo
 - [ADR-017: Derivación de clave con Argon2id y cifrado autenticado AES-256-GCM para copias y lotes de sincronización](./ADR-017-cifrado-con-frase-de-paso.md)
 - [ADR-018: Puerto `TransporteSincronizacion` y sus tres adaptadores (falso, carpeta y Git)](./ADR-018-puerto-transporte-sincronizacion.md)
+- [ADR-019: Despliegue del servidor en producción con Render y HTTPS](./ADR-019-despliegue-servidor-produccion-render.md)
 
 ## Notas
 

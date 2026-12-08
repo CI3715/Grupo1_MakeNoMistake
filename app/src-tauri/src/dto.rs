@@ -999,6 +999,17 @@ pub struct ConsultaGastoCategoriaDto {
     pub cuenta_id: Option<String>,
 }
 
+/// `evolucion_mensual`: sin `hasta_mes`, el mes en curso; sin `meses`, 12; sin cuenta, todas.
+#[derive(Deserialize, Default)]
+pub struct ConsultaEvolucionDto {
+    #[serde(default)]
+    pub hasta_mes: Option<String>,
+    #[serde(default)]
+    pub meses: Option<usize>,
+    #[serde(default)]
+    pub cuenta_id: Option<String>,
+}
+
 /// `categoria_del_grupo`.
 #[derive(Deserialize)]
 pub struct ConsultaCategoriaGrupoDto {
