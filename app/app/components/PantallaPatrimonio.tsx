@@ -13,6 +13,7 @@ import {
 } from '../utils/tauriCommands';
 import { fechaHoyLocal, formatearMontoTexto, formatearFechaDDMMYYYY } from '../utils/formato';
 import { IconoCheckCirculo, IconoMas } from './Iconos';
+import { InformesPatrimonio } from './patrimonio/InformesPatrimonio';
 
 interface PantallaPatrimonioProps {
   modoOscuro?: boolean;
@@ -346,6 +347,14 @@ export const PantallaPatrimonio: React.FC<PantallaPatrimonioProps> = ({ modoOscu
               )}
             </div>
           </div>
+
+          <InformesPatrimonio
+            modoOscuro={modoOscuro}
+            patrimonio={datosPatrimonio}
+            fechaConsulta={fechaConsulta}
+            recarga={recarga}
+            versionDatos={versionDatos}
+          />
 
           {datosPatrimonio.cuentas.length > 0 && (
             <div className={`rounded-2xl shadow-sm border overflow-hidden ${bgCard}`}>

@@ -17,6 +17,12 @@ interface Props {
   fila: FilaCategoriaGastoDto;
   moneda: string;
   modoOscuro: boolean;
+  /** Si la fila es la categoría elegida para ver su desglose en la gráfica. */
+  seleccionada?: boolean;
+  /** Si viene, la fila ofrece un botón para elegirla (el desglose se muestra aparte). */
+  onSeleccionar?: () => void;
+  /** `false` cuando el desglose por subcategoría se muestra en la gráfica y no en la fila. */
+  mostrarSubcategorias?: boolean;
 }
 
 /**
@@ -24,14 +30,23 @@ interface Props {
  * presupuesto, su límite, barra y estado (RF-INF-02). Las categorías archivadas se marcan. Si falta
  * una tasa dice cuál en lugar de mostrar un total incorrecto (INV-02). Solo presenta.
  */
-export function FilaGastoCategoria({ fila, moneda, modoOscuro }: Props) {
+export function FilaGastoCategoria({
+  fila,
+  moneda,
+  modoOscuro,
+  seleccionada = false,
+  onSeleccionar,
+  mostrarSubcategorias = true,
+}: Props) {
   const tema = temaCategorias(modoOscuro);
   const faltantes = faltantesUnicas(fila.faltantes);
   const conPresupuesto =
     fila.limite !== null && fila.estado !== null && fila.porcentaje !== null;
 
   return (
-    <li className={`space-y-2.5 rounded-xl border px-3 py-3 ${tema.fila}`}>
+    <li
+      className={`space-y-2.5 rounded-xl border px-3 py-3 ${tema.fila} ${seleccionada ? 'ring-2 ring-purple-500' : ''}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className={`break-words text-sm font-semibold ${fila.archivada ? tema.apagado : ''}`}>
@@ -92,7 +107,20 @@ export function FilaGastoCategoria({ fila, moneda, modoOscuro }: Props) {
         </div>
       )}
 
-      {fila.subcategorias.length > 0 && (
+      {onSeleccionar && (
+        <button
+          type="button"
+          aria-pressed={seleccionada}
+          onClick={onSeleccionar}
+          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
+            seleccionada ? 'border-purple-500 text-purple-500' : tema.linea
+          }`}
+        >
+          {seleccionada ? 'Desglose en la gráfica' : 'Ver desglose por subcategoría'}
+        </button>
+      )}
+
+      {mostrarSubcategorias && fila.subcategorias.length > 0 && (
         <ul className={`space-y-1 border-t pt-2 ${tema.linea}`} aria-label={`Desglose de ${fila.nombre}`}>
           {fila.subcategorias.map((sub) => (
             <li key={sub.id_categoria} className="flex flex-wrap items-center justify-between gap-2 text-xs">

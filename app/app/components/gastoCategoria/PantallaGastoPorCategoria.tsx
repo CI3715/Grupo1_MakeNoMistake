@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { formatearMontoTexto } from '../../utils/formato';
+import { barrasDeCategorias, barrasDeSubcategorias } from '../../utils/informesVista';
 import { faltantesUnicas, rangoDelMesEnCurso, textoTasaFaltante } from '../../utils/presupuestosVista';
 import { temaCategorias } from '../../utils/temaCategorias';
 import { useGastoPorCategoria } from '../../utils/useGastoPorCategoria';
@@ -11,6 +12,7 @@ import { EstadoCargando } from '../social/EstadoCargando';
 import { EstadoVacioSocial } from '../social/EstadoVacioSocial';
 import { Tarjeta } from '../social/Tarjeta';
 import { IconoAlerta } from '../Iconos';
+import { GraficaBarras, LeyendaGrafica, temaGraficas } from '../graficas';
 import { FilaGastoCategoria } from './FilaGastoCategoria';
 
 interface Props {
@@ -32,6 +34,8 @@ export function PantallaGastoPorCategoria({ modoOscuro, versionDatos = 0 }: Prop
   const [mesEnCurso] = useState(() => rangoDelMesEnCurso());
   const [rango, setRango] = useState(mesEnCurso);
   const [cuentaId, setCuentaId] = useState('');
+  const [seleccionadaId, setSeleccionadaId] = useState<string | null>(null);
+  const desgloseRef = useRef<HTMLDivElement>(null);
   const { informe, cuentas, cargando, error, reintentar } = useGastoPorCategoria(
     rango.desde,
     rango.hasta,
@@ -44,6 +48,17 @@ export function PantallaGastoPorCategoria({ modoOscuro, versionDatos = 0 }: Prop
   const faltantesDelTotal = informe
     ? faltantesUnicas(informe.categorias.flatMap((c) => c.faltantes))
     : [];
+
+  // La categoría elegida solo cuenta si sigue en el informe (al cambiar un filtro puede desaparecer).
+  const categoriaElegida = informe?.categorias.find((c) => c.id_categoria === seleccionadaId) ?? null;
+  const barras = informe ? barrasDeCategorias(informe.categorias) : [];
+  const hayLimites = barras.some((b) => b.limite !== null && b.limite !== undefined);
+
+  /** Elige una categoría (en la gráfica o en la lista) y lleva la vista a su desglose. */
+  const elegirCategoria = (id: string) => {
+    setSeleccionadaId(id);
+    requestAnimationFrame(() => desgloseRef.current?.scrollIntoView({ block: 'nearest' }));
+  };
 
   return (
     <div className="space-y-5">
@@ -156,16 +171,74 @@ export function PantallaGastoPorCategoria({ modoOscuro, versionDatos = 0 }: Prop
               texto="Prueba con otras fechas u otra cuenta. Las categorías archivadas aparecen si tuvieron gastos."
             />
           ) : (
-            <ul className="space-y-2.5">
-              {informe.categorias.map((fila) => (
-                <FilaGastoCategoria
-                  key={fila.id_categoria}
-                  fila={fila}
-                  moneda={informe.moneda_base}
+            <>
+              <Tarjeta modoOscuro={modoOscuro} titulo="Gasto por categoría">
+                {hayLimites && (
+                  <LeyendaGrafica
+                    modoOscuro={modoOscuro}
+                    elementos={[
+                      {
+                        nombre: 'Límite del presupuesto',
+                        claseMuestra: temaGraficas(modoOscuro).muestraLimite,
+                        forma: 'linea',
+                      },
+                    ]}
+                  />
+                )}
+                <GraficaBarras
                   modoOscuro={modoOscuro}
+                  titulo="Gasto por categoría"
+                  barras={barras}
+                  moneda={informe.moneda_base}
+                  seleccionadaId={categoriaElegida?.id_categoria ?? null}
+                  onSeleccionar={elegirCategoria}
+                  columnaValor="Gastado"
                 />
-              ))}
-            </ul>
+              </Tarjeta>
+
+              <div ref={desgloseRef}>
+                <Tarjeta
+                  modoOscuro={modoOscuro}
+                  titulo={
+                    categoriaElegida ? `Desglose de ${categoriaElegida.nombre}` : 'Desglose por subcategoría'
+                  }
+                >
+                  {categoriaElegida === null ? (
+                    <p className={`text-xs ${tema.textoSuave}`}>
+                      Toca una categoría de la gráfica o de la lista para ver su desglose por subcategoría.
+                    </p>
+                  ) : categoriaElegida.subcategorias.length === 0 ? (
+                    <p className={`text-xs ${tema.textoSuave}`}>
+                      «{categoriaElegida.nombre}» no tiene subcategorías con gasto en este rango.
+                    </p>
+                  ) : (
+                    <GraficaBarras
+                      modoOscuro={modoOscuro}
+                      titulo={`Desglose de ${categoriaElegida.nombre}`}
+                      barras={barrasDeSubcategorias(categoriaElegida.subcategorias)}
+                      moneda={informe.moneda_base}
+                      columnaValor="Gastado"
+                      tablaAbierta
+                    />
+                  )}
+                </Tarjeta>
+              </div>
+
+              <h2 className="text-sm font-bold">Detalle por categoría</h2>
+              <ul className="space-y-2.5">
+                {informe.categorias.map((fila) => (
+                  <FilaGastoCategoria
+                    key={fila.id_categoria}
+                    fila={fila}
+                    moneda={informe.moneda_base}
+                    modoOscuro={modoOscuro}
+                    seleccionada={fila.id_categoria === categoriaElegida?.id_categoria}
+                    onSeleccionar={() => elegirCategoria(fila.id_categoria)}
+                    mostrarSubcategorias={false}
+                  />
+                ))}
+              </ul>
+            </>
           )}
         </div>
       )}
