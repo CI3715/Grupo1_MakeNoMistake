@@ -22,6 +22,7 @@ Este directorio contiene las Architecture Decision Records (ADRs) del proyecto.
 - [ADR-017: Derivación de clave con Argon2id y cifrado autenticado AES-256-GCM para copias y lotes de sincronización](./ADR-017-cifrado-con-frase-de-paso.md)
 - [ADR-018: Puerto `TransporteSincronizacion` y sus tres adaptadores (falso, carpeta y Git)](./ADR-018-puerto-transporte-sincronizacion.md)
 - [ADR-019: Despliegue del servidor en producción con Render y HTTPS](./ADR-019-despliegue-servidor-produccion-render.md)
+- [ADR-020: Librería de gráficas: `d3-scale` y `d3-shape` con SVG propio en React](./ADR-020-libreria-de-graficas.md)
 
 ## Notas
 
