@@ -103,6 +103,31 @@ pub struct ResumenImportacionDto {
     pub rechazados: Vec<EventoRechazadoDto>,
 }
 
+/// Valida los bytes de una copia de seguridad y los fusiona con el libro. Si algo falla
+/// (frase incorrecta, archivo dañado, versión no soportada) el libro no cambia.
+pub fn importar_desde_bytes(
+    casos: &mut CasosDeUso,
+    bytes: &[u8],
+    frase: Option<&str>,
+    cifrador: &dyn Cifrador,
+) -> Result<ResumenImportacionDto, ErroresDto> {
+    let informe = casos
+        .importar_copia(bytes, frase, cifrador)
+        .map_err(|e| sin_campo(&e.to_string()))?;
+    Ok(ResumenImportacionDto {
+        nuevos: informe.nuevos.len(),
+        ya_existian: informe.ya_existian,
+        rechazados: informe
+            .rechazados
+            .iter()
+            .map(|r| EventoRechazadoDto {
+                id: r.evento.id.clone(),
+                motivo: r.motivo.mensaje(),
+            })
+            .collect(),
+    })
+}
+
 /// Lee el archivo de `ruta`, lo valida entero y lo fusiona con el libro. Si algo falla
 /// (frase incorrecta, archivo dañado, versión no soportada) el libro no cambia.
 pub fn importar_desde_archivo(
@@ -117,21 +142,7 @@ pub fn importar_desde_archivo(
         ));
     }
     let bytes = fs::read(ruta).map_err(|_| sin_campo("No se pudo leer el archivo elegido."))?;
-    let informe = casos
-        .importar_copia(&bytes, frase, cifrador)
-        .map_err(|e| sin_campo(&e.to_string()))?;
-    Ok(ResumenImportacionDto {
-        nuevos: informe.nuevos.len(),
-        ya_existian: informe.ya_existian,
-        rechazados: informe
-            .rechazados
-            .iter()
-            .map(|r| EventoRechazadoDto {
-                id: r.evento.id.clone(),
-                motivo: r.motivo.mensaje(),
-            })
-            .collect(),
-    })
+    importar_desde_bytes(casos, &bytes, frase, cifrador)
 }
 
 /// Importa la copia de `ruta` al libro. `frase` es `None` si el archivo está en texto
@@ -148,6 +159,26 @@ pub fn importar_copia(
     importar_desde_archivo(
         &mut casos,
         Path::new(&ruta),
+        frase.as_deref(),
+        &CifradorArgon2::nuevo(),
+    )
+}
+
+/// Importa una copia cuyos bytes fueron leídos por la interfaz (útil en Android, donde el
+/// selector de archivos entrega URIs `content://` en lugar de rutas del sistema de archivos).
+/// Se invoca con `invoke('importar_copia_bytes', { contenido, frase })`.
+#[tauri::command(rename_all = "snake_case")]
+pub fn importar_copia_bytes(
+    estado: State<'_, EstadoCasosDeUso>,
+    contenido: Vec<u8>,
+    frase: Option<String>,
+) -> Result<ResumenImportacionDto, ErroresDto> {
+    let mut casos = estado
+        .lock()
+        .map_err(|_| sin_campo("Ocurrió un problema interno. Intenta de nuevo."))?;
+    importar_desde_bytes(
+        &mut casos,
+        &contenido,
         frase.as_deref(),
         &CifradorArgon2::nuevo(),
     )
@@ -373,5 +404,39 @@ mod pruebas_importar {
         assert_eq!(resumen.rechazados.len(), 1);
         assert!(resumen.rechazados[0].motivo.contains("contenido distinto"));
         assert_eq!(destino.eventos_del_libro().unwrap(), antes);
+    }
+
+    #[test]
+    fn importar_desde_bytes_fusiona_en_texto_y_cifrado_sin_duplicar() {
+        let origen = con_cuenta("disp-1", "Efectivo");
+        let bytes_texto = origen.exportar_copia(None, &CifradorFalso).unwrap();
+        let bytes_cifrado = origen.exportar_copia(Some(FRASE), &CifradorFalso).unwrap();
+
+        let mut destino = CasosDeUso::nuevo(
+            Box::new(RepositorioEnMemoria::nuevo()),
+            Box::new(RelojFijo::nuevo("2026-11-24T12:00:00Z")),
+            Box::new(GeneradorSecuencial::nuevo()),
+            Box::new(DispositivoFijo::nuevo("disp-2")),
+        );
+
+        let r1 = ok(importar_desde_bytes(
+            &mut destino,
+            &bytes_texto,
+            None,
+            &CifradorFalso,
+        ));
+        assert_eq!((r1.nuevos, r1.ya_existian, r1.rechazados.len()), (1, 0, 0));
+
+        // Reimportar la misma copia cifrada por bytes debe ser idempotente.
+        let r2 = ok(importar_desde_bytes(
+            &mut destino,
+            &bytes_cifrado,
+            Some(FRASE),
+            &CifradorFalso,
+        ));
+        assert_eq!((r2.nuevos, r2.ya_existian, r2.rechazados.len()), (0, 1, 0));
+
+        // Bytes corruptos no alteran el libro.
+        assert!(importar_desde_bytes(&mut destino, b"corrupto", None, &CifradorFalso).is_err());
     }
 }

@@ -385,6 +385,21 @@ export function PantallaCuentas({
             </div>
           )}
         </div>
+      ) : cuentas.length === 0 ? (
+        <div className={`p-8 rounded-2xl border text-center ${bgCard}`}>
+          <p className="text-sm font-medium">Aún no existen cuentas registradas.</p>
+          <p className={`text-xs mt-1 ${textMuted}`}>
+            Crea tu primera cuenta para ver su composición de saldo e historial de movimientos.
+          </p>
+          <button
+            type="button"
+            onClick={() => abrirModalCuenta()}
+            className="mt-4 inline-flex items-center gap-1.5 bg-[#9333EA] hover:bg-purple-600 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-md transition cursor-pointer"
+          >
+            <IconoMas className="w-3.5 h-3.5" />
+            <span>Crear la primera cuenta</span>
+          </button>
+        </div>
       ) : (
         <div className="w-full space-y-4">
           <div className="flex justify-between items-center flex-wrap gap-3">
@@ -415,7 +430,7 @@ export function PantallaCuentas({
                 <select
                   value={cuentaActivaId}
                   onChange={(e) => setCuentaActivaId(e.target.value)}
-                  className="campo border px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ml-2 focus:outline-none"
+                  className="campo border px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
                 >
                   {cuentas.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -536,7 +551,7 @@ export function PantallaCuentas({
 
       {mostrarModalMovimiento && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className={`w-full max-w-md p-6 rounded-2xl border shadow-xl ${bgCard}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 rounded-2xl border shadow-xl ${bgCard}`}>
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-bold">
                 {tipoMov === 'gasto' ? 'Registrar Gasto' : 'Registrar Ingreso'}
@@ -662,7 +677,7 @@ export function PantallaCuentas({
 
       {mostrarModalCuenta && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className={`w-full max-w-md p-6 rounded-2xl border shadow-xl ${bgCard}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 rounded-2xl border shadow-xl ${bgCard}`}>
             <FormularioCuenta
               monedas={monedas}
               onCrear={handleCrearCuenta}
