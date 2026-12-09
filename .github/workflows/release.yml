@@ -1,11 +1,16 @@
 name: Release
 
 # Una etiqueta vX.Y.Z publica los tres instaladores desde el mismo commit.
+# Una rama de prueba (entrega10A) compila los tres instaladores sin publicar:
+# el trabajo «publicar» solo se ejecuta cuando la referencia es una etiqueta.
 # El flujo completo está documentado en docs/release.md.
 on:
   push:
     tags:
       - "v*.*.*"
+    branches:
+      - entrega10A
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.ref }}
@@ -36,8 +41,22 @@ jobs:
       - name: Comprobar que vX.Y.Z coincide con package.json, tauri.conf.json y Cargo
         id: version
         run: |
-          python3 scripts/version-release.py verificar "$GITHUB_REF_NAME"
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            python3 scripts/version-release.py verificar "$GITHUB_REF_NAME"
+            version="${GITHUB_REF_NAME#v}"
+          else
+            # Prueba desde una rama: no hay etiqueta que verificar, así que se
+            # compila la versión declarada en los archivos, sin publicar nada.
+            version="$(python3 scripts/version-release.py actual \
+              | sed -n 's/^app\/package\.json: //p' | head -n 1)"
+            if [ -z "$version" ]; then
+              echo "No se pudo leer la versión declarada en app/package.json" >&2
+              exit 1
+            fi
+            python3 scripts/version-release.py verificar "v${version}"
+            echo "Rama de prueba: se compila la versión ${version} sin publicar el Release."
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
   # ───────────────────────────────────────────────────────────────────────────
   # 2. Instalador Linux (.deb).
@@ -313,10 +332,13 @@ jobs:
 
   # ───────────────────────────────────────────────────────────────────────────
   # 6. Publicar el GitHub Release y verificar lo publicado.
+  #    Solo una etiqueta publica: una rama de prueba compila y sube artefactos
+  #    temporales, pero nunca crea ni modifica el Release.
   # ───────────────────────────────────────────────────────────────────────────
   publicar:
     name: Publicar y verificar Release
     needs: [verificar, linux, windows, android, avisos]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-22.04
     permissions:
       contents: write
