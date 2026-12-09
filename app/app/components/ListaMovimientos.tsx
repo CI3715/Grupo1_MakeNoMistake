@@ -1,7 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Movimiento } from '../types/cuentas';
+
+const TAMANO_PAGINA = 100;
 
 interface Props {
   movimientos: Movimiento[];
@@ -19,6 +21,12 @@ interface Props {
  * En ningún caso aparece una barra de desplazamiento horizontal.
  */
 export const ListaMovimientos: React.FC<Props> = ({ movimientos, onCorregir, modoOscuro = true }) => {
+  const claveLista = `${movimientos[0]?.cuenta_id ?? ''}:${movimientos.length}`;
+  const [paginacion, setPaginacion] = useState({ clave: claveLista, limite: TAMANO_PAGINA });
+  const limiteActual = paginacion.clave === claveLista ? paginacion.limite : TAMANO_PAGINA;
+  const movimientosVisibles = movimientos.slice(0, limiteActual);
+  const hayMas = movimientos.length > movimientosVisibles.length;
+  const restantes = movimientos.length - movimientosVisibles.length;
   const textMuted = modoOscuro ? 'text-gray-400' : 'text-gray-500';
   const divisor = modoOscuro ? 'divide-gray-800' : 'divide-gray-200';
 
@@ -99,7 +107,7 @@ export const ListaMovimientos: React.FC<Props> = ({ movimientos, onCorregir, mod
           </tr>
         </thead>
         <tbody className={`divide-y ${divisor}`}>
-          {movimientos.map((m) => (
+          {movimientosVisibles.map((m) => (
             <tr key={m.id} className="fila-hover align-middle">
               <td className={`py-2.5 pl-0 pr-2 ${textMuted}`}>{m.fecha}</td>
               <td className="break-words px-2 py-2.5 font-medium">{m.categoria_nombre}</td>
@@ -116,7 +124,7 @@ export const ListaMovimientos: React.FC<Props> = ({ movimientos, onCorregir, mod
 
       {/* Ancho reducido: una tarjeta apilada por movimiento. */}
       <ul className={`divide-y @[40rem]:hidden ${divisor}`}>
-        {movimientos.map((m) => (
+        {movimientosVisibles.map((m) => (
           <li key={m.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
             <div className="flex items-start justify-between gap-3">
               <span className="min-w-0 break-words text-sm font-semibold">{m.categoria_nombre}</span>
@@ -135,6 +143,44 @@ export const ListaMovimientos: React.FC<Props> = ({ movimientos, onCorregir, mod
           </li>
         ))}
       </ul>
+
+      {hayMas && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-gray-500/20 pt-3">
+          <p className={`text-xs ${textMuted}`}>
+            Mostrando {movimientosVisibles.length} de {movimientos.length} movimientos
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setPaginacion({
+                  clave: claveLista,
+                  limite: limiteActual + TAMANO_PAGINA,
+                })
+              }
+              className="btn btn-primario"
+            >
+              Cargar {Math.min(TAMANO_PAGINA, restantes)} más
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setPaginacion({
+                  clave: claveLista,
+                  limite: movimientos.length,
+                })
+              }
+              className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                modoOscuro
+                  ? 'border-gray-700 text-gray-200 hover:bg-white/10'
+                  : 'border-gray-300 text-slate-700 hover:bg-gray-100'
+              }`}
+            >
+              Mostrar todos
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

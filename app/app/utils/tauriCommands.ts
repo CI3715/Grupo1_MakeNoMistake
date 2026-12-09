@@ -734,6 +734,21 @@ export async function importarCopiaCommand(
   return await invoke<ResumenImportacionDto>('importar_copia', { ruta, frase });
 }
 
+/**
+ * Variante por bytes para plataformas como Android, donde el selector del sistema entrega
+ * URIs `content://` en lugar de rutas directas del sistema de archivos.
+ */
+export async function importarCopiaBytesCommand(
+  contenido: Uint8Array,
+  frase: string | null
+): Promise<ResumenImportacionDto> {
+  if (SIMULAR_INTERCAMBIO) return await simulacion.importarCopia('/simulado/copia.txt', frase);
+  return await invoke<ResumenImportacionDto>('importar_copia_bytes', {
+    contenido: Array.from(contenido),
+    frase,
+  });
+}
+
 /** Destino configurado (si lo hay) y fecha de la última sincronización exitosa. Sin red. */
 export async function estadoSincronizacionLibroCommand(): Promise<EstadoSincronizacionLibroDto> {
   if (SIMULAR_INTERCAMBIO) return await simulacion.estadoSincronizacionLibro();
