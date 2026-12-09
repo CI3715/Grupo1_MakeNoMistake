@@ -1010,6 +1010,17 @@ pub struct ConsultaEvolucionDto {
     pub cuenta_id: Option<String>,
 }
 
+/// `evolucion_patrimonio`: sin `fecha`, hoy; sin `meses`, 12; sin cuenta, todas.
+#[derive(Deserialize, Default)]
+pub struct ConsultaEvolucionPatrimonioDto {
+    #[serde(default)]
+    pub fecha: Option<String>,
+    #[serde(default)]
+    pub meses: Option<usize>,
+    #[serde(default)]
+    pub cuenta_id: Option<String>,
+}
+
 /// `categoria_del_grupo`.
 #[derive(Deserialize)]
 pub struct ConsultaCategoriaGrupoDto {

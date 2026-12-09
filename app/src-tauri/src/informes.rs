@@ -10,6 +10,7 @@
 use std::sync::Mutex;
 
 use aplicacion::CasosDeUso;
+use aplicacion::patrimonio::EvolucionPatrimonioVista;
 use aplicacion::presupuestos::{
     AvancePresupuestoVista, EvolucionMensualVista, InformeGastoCategoriaVista,
 };
@@ -17,7 +18,10 @@ use tauri::State;
 
 use crate::EstadoCasosDeUso;
 use crate::cuentas::bloquear;
-use crate::dto::{ConsultaAvanceDto, ConsultaEvolucionDto, ConsultaGastoCategoriaDto, ErroresDto};
+use crate::dto::{
+    ConsultaAvanceDto, ConsultaEvolucionDto, ConsultaEvolucionPatrimonioDto,
+    ConsultaGastoCategoriaDto, ErroresDto,
+};
 
 pub(crate) fn avance_del_mes(
     casos: &Mutex<CasosDeUso>,
@@ -56,6 +60,19 @@ pub(crate) fn evolucion_mensual_en(
         .map_err(ErroresDto::from)
 }
 
+pub(crate) fn evolucion_patrimonio_en(
+    casos: &Mutex<CasosDeUso>,
+    datos: ConsultaEvolucionPatrimonioDto,
+) -> Result<EvolucionPatrimonioVista, ErroresDto> {
+    bloquear(casos)
+        .evolucion_patrimonio(
+            datos.fecha.as_deref(),
+            datos.meses,
+            datos.cuenta_id.as_deref(),
+        )
+        .map_err(ErroresDto::from)
+}
+
 /// Avance de los presupuestos del mes (`AAAA-MM`); sin mes, el en curso (RF-PRE-02).
 /// Se invoca con `invoke('avance_presupuestos_del_mes', { datos: { mes } })`.
 #[tauri::command]
@@ -84,6 +101,16 @@ pub fn evolucion_mensual(
     datos: Option<ConsultaEvolucionDto>,
 ) -> Result<EvolucionMensualVista, ErroresDto> {
     evolucion_mensual_en(&estado, datos.unwrap_or_default())
+}
+
+/// Evolución del patrimonio al cierre de cada mes y composición por moneda (Entrega 10).
+/// Se invoca con `invoke('evolucion_patrimonio', { datos: { fecha, meses, cuenta_id } })`.
+#[tauri::command]
+pub fn evolucion_patrimonio(
+    estado: State<'_, EstadoCasosDeUso>,
+    datos: Option<ConsultaEvolucionPatrimonioDto>,
+) -> Result<EvolucionPatrimonioVista, ErroresDto> {
+    evolucion_patrimonio_en(&estado, datos.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -269,6 +296,69 @@ mod pruebas {
             campos,
             vec![
                 Some("hasta_mes".to_string()),
+                Some("meses".to_string()),
+                Some("cuenta_id".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn la_evolucion_del_patrimonio_viaja_con_los_campos_que_espera_la_interfaz() {
+        let (casos, cuenta) = casos_con_un_gasto();
+        let evo = bien(evolucion_patrimonio_en(
+            &casos,
+            ConsultaEvolucionPatrimonioDto {
+                fecha: None,
+                meses: Some(2),
+                cuenta_id: Some(cuenta),
+            },
+        ));
+        assert_eq!(evo.meses.len(), 2);
+        assert_eq!(evo.moneda_base, "USD");
+        let json = serde_json::to_value(&evo).unwrap();
+        for campo in [
+            "moneda_base",
+            "fecha_consulta",
+            "cuenta_id",
+            "meses",
+            "por_moneda",
+        ] {
+            assert!(json.get(campo).is_some(), "falta {campo}");
+        }
+        let ultimo = &json["meses"][1];
+        for campo in ["mes", "fecha_cierre", "total", "faltantes"] {
+            assert!(ultimo.get(campo).is_some(), "falta {campo} en el cierre");
+        }
+        // 100,00 iniciales menos el gasto de 12,30 del mes en curso.
+        assert_eq!(ultimo["total"], "87.70");
+        let fila = &json["por_moneda"][0];
+        for campo in ["moneda", "saldo", "en_moneda_base", "faltantes"] {
+            assert!(fila.get(campo).is_some(), "falta {campo} en la moneda");
+        }
+        assert_eq!(fila["moneda"], "USD");
+        assert_eq!(fila["saldo"], "87.70");
+        assert_eq!(fila["en_moneda_base"], "87.70");
+    }
+
+    #[test]
+    fn la_evolucion_del_patrimonio_rechaza_fecha_meses_y_cuenta_invalidos() {
+        let (casos, _) = casos_con_un_gasto();
+        let r = evolucion_patrimonio_en(
+            &casos,
+            ConsultaEvolucionPatrimonioDto {
+                fecha: Some("2026-13-40".into()),
+                meses: Some(0),
+                cuenta_id: Some("no-existe".into()),
+            },
+        );
+        let campos: Vec<Option<String>> = match r {
+            Ok(_) => panic!("se esperaba un error"),
+            Err(e) => e.errores.into_iter().map(|x| x.campo).collect(),
+        };
+        assert_eq!(
+            campos,
+            vec![
+                Some("fecha".to_string()),
                 Some("meses".to_string()),
                 Some("cuenta_id".to_string())
             ]

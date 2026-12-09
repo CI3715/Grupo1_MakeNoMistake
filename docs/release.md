@@ -132,6 +132,12 @@ certificado es lo que permite actualizar conservando el libro.
 
 ## 7. Instalación en una máquina limpia
 
+El procedimiento detallado, con el aviso de SmartScreen, la verificación de las
+sumas y la actualización en cada plataforma, está en
+[`docs/manual-instalacion.md`](manual-instalacion.md). Los resultados de las
+pruebas de instalación y el guion para repetirlas están en
+[`docs/informe/pruebas-instalacion-entrega10.md`](informe/pruebas-instalacion-entrega10.md).
+
 | Plataforma | Comando o acción | Dónde quedan los datos |
 | :--- | :--- | :--- |
 | Windows | Abrir el `.msi` y seguir el asistente. Si aparece SmartScreen por no estar firmado comercialmente, «Más información» → «Ejecutar de todas formas». | `%APPDATA%\com.cuentasclaras.desktop\` |

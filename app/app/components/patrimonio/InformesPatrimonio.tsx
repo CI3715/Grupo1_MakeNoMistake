@@ -34,9 +34,9 @@ type Composicion = 'cuenta' | 'moneda';
  *
  *  - «Por cuenta» sale de `consultar_patrimonio` (`en_moneda_base` de cada cuenta).
  *  - «Por moneda» y la línea de evolución salen de `evolucion_patrimonio` (contrato en
- *    `comandosInformes.ts`, pendiente de Alejandro): el núcleo lleva cada moneda a moneda base. La
- *    interfaz no suma subtotales (RES-06). Si el comando aún no existe, se avisa y el resto de la
- *    pantalla sigue funcionando.
+ *    `comandosInformes.ts`): el núcleo lleva cada moneda a moneda base. La interfaz no suma
+ *    subtotales (RES-06). Si esta versión del núcleo no publica el comando, se avisa y el resto
+ *    de la pantalla sigue funcionando.
  */
 export function InformesPatrimonio({
   modoOscuro,

@@ -1514,3 +1514,164 @@ fn eliminar_categoria_con_movimientos_se_rechaza_y_ofrece_archivar() {
             .any(|c| c.id == sin_uso.id)
     );
 }
+
+/// Evolución del patrimonio al cierre de cada mes (Entrega 10) con el escenario del ejemplo
+/// 2.3: el total en VES es 316.100,00; con base USD falta USDT→USD y, al registrarla, el
+/// total es 350,00 USD. Nunca se publica un total con una tasa faltante.
+#[test]
+fn test_entrega10_evolucion_patrimonio_ejemplo_2_3() {
+    let mut app = CasosDeUso::nuevo(
+        Box::new(RepositorioEnMemoria::nuevo()),
+        Box::new(RelojFijo::nuevo("2026-10-23T18:00:00Z")),
+        Box::new(GeneradorSecuencial::nuevo()),
+        Box::new(DispositivoFijo::nuevo("disp-1")),
+    );
+
+    for (nombre, tipo, moneda, saldo) in [
+        ("Banco Provincial", "banco", "VES", "88700.00"),
+        ("Banesco Panamá", "banco", "USD", "200.00"),
+        ("Binance USDT", "billetera_digital", "USDT", "50.00"),
+    ] {
+        app.crear_cuenta(NuevaCuenta {
+            nombre: nombre.into(),
+            tipo: tipo.into(),
+            moneda: moneda.into(),
+            saldo_inicial: saldo.into(),
+        })
+        .unwrap();
+    }
+
+    app.registrar_tasa(NuevaTasa {
+        moneda_origen: "USD".into(),
+        moneda_destino: "VES".into(),
+        valor: "887.00".into(),
+        fecha: "2026-10-23".into(),
+        fuente: "BCV".into(),
+    })
+    .unwrap();
+    app.registrar_tasa(NuevaTasa {
+        moneda_origen: "USDT".into(),
+        moneda_destino: "VES".into(),
+        valor: "1000.00".into(),
+        fecha: "2026-10-23".into(),
+        fuente: "P2P".into(),
+    })
+    .unwrap();
+    app.cambiar_moneda_base("VES").unwrap();
+
+    let evo = app.evolucion_patrimonio(None, Some(1), None).unwrap();
+    assert_eq!(evo.moneda_base, "VES");
+    assert_eq!(evo.fecha_consulta, "2026-10-23");
+    assert_eq!(evo.meses.len(), 1);
+    assert_eq!(evo.meses[0].mes, "2026-10");
+    assert_eq!(evo.meses[0].fecha_cierre, "2026-10-23");
+    assert_eq!(evo.meses[0].total.as_deref(), Some("316100.00"));
+    assert!(evo.meses[0].faltantes.is_empty());
+    let monedas: Vec<_> = evo
+        .por_moneda
+        .iter()
+        .map(|m| {
+            (
+                m.moneda.as_str(),
+                m.saldo.as_str(),
+                m.en_moneda_base.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        monedas,
+        vec![
+            ("VES", "88700.00", Some("88700.00")),
+            ("USD", "200.00", Some("177400.00")),
+            ("USDT", "50.00", Some("50000.00")),
+        ]
+    );
+
+    // Con base USD falta USDT→USD: el total no se muestra y se dice cuál falta.
+    app.cambiar_moneda_base("USD").unwrap();
+    let incompleto = app.evolucion_patrimonio(None, Some(1), None).unwrap();
+    assert_eq!(incompleto.meses[0].total, None);
+    assert_eq!(incompleto.meses[0].faltantes.len(), 1);
+    assert_eq!(incompleto.meses[0].faltantes[0].origen, "USDT");
+    assert_eq!(incompleto.meses[0].faltantes[0].destino, "USD");
+    assert_eq!(incompleto.meses[0].faltantes[0].fecha, "2026-10-23");
+    let usdt = incompleto
+        .por_moneda
+        .iter()
+        .find(|m| m.moneda == "USDT")
+        .unwrap();
+    assert_eq!(usdt.saldo, "50.00");
+    assert_eq!(usdt.en_moneda_base, None);
+
+    app.registrar_tasa(NuevaTasa {
+        moneda_origen: "USDT".into(),
+        moneda_destino: "USD".into(),
+        valor: "1.00".into(),
+        fecha: "2026-10-23".into(),
+        fuente: "P2P".into(),
+    })
+    .unwrap();
+    let completo = app.evolucion_patrimonio(None, Some(1), None).unwrap();
+    assert_eq!(completo.meses[0].total.as_deref(), Some("350.00"));
+}
+
+/// Validaciones del comando de evolución del patrimonio: fecha con formato, fecha futura,
+/// rango de meses y cuenta inexistente, cada una con su campo.
+#[test]
+fn test_entrega10_evolucion_patrimonio_valida_sus_campos() {
+    let mut app = preparar_entorno();
+    let cuenta = app
+        .crear_cuenta(NuevaCuenta {
+            nombre: "Efectivo".into(),
+            tipo: "efectivo".into(),
+            moneda: "USD".into(),
+            saldo_inicial: "100.00".into(),
+        })
+        .unwrap()
+        .id;
+
+    let campos = |err: ErrorAplicacion| match err {
+        ErrorAplicacion::Validacion(lista) => lista
+            .into_iter()
+            .filter_map(|e| e.campo)
+            .collect::<Vec<_>>(),
+        otro => panic!("se esperaba validación, llegó {otro:?}"),
+    };
+
+    assert_eq!(
+        campos(
+            app.evolucion_patrimonio(Some("2026-13-01"), None, None)
+                .unwrap_err()
+        ),
+        vec!["fecha".to_string()]
+    );
+    assert_eq!(
+        campos(
+            app.evolucion_patrimonio(Some("2026-10-25"), None, None)
+                .unwrap_err()
+        ),
+        vec!["fecha".to_string()]
+    );
+    assert_eq!(
+        campos(app.evolucion_patrimonio(None, Some(0), None).unwrap_err()),
+        vec!["meses".to_string()]
+    );
+    assert_eq!(
+        campos(app.evolucion_patrimonio(None, Some(61), None).unwrap_err()),
+        vec!["meses".to_string()]
+    );
+    assert_eq!(
+        campos(
+            app.evolucion_patrimonio(None, None, Some("no-existe"))
+                .unwrap_err()
+        ),
+        vec!["cuenta_id".to_string()]
+    );
+    assert_eq!(
+        app.evolucion_patrimonio(None, None, Some(&cuenta))
+            .unwrap()
+            .cuenta_id
+            .as_deref(),
+        Some(cuenta.as_str())
+    );
+}

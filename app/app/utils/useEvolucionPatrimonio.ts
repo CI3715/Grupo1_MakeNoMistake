@@ -9,8 +9,9 @@ export interface ControlEvolucionPatrimonio {
   /** Última evolución recibida; se conserva mientras llega la siguiente. */
   datos: EvolucionPatrimonioDto | null;
   /**
-   * `false` si el núcleo todavía no publica `evolucion_patrimonio` (Alejandro); `null` mientras no
-   * se sabe. Las pantallas lo usan para avisar en lugar de mostrar un error.
+   * `false` si esta versión del núcleo no publica `evolucion_patrimonio` (versiones anteriores a
+   * la Entrega 10); `null` mientras no se sabe. Las pantallas lo usan para avisar en lugar de
+   * mostrar un error.
    */
   disponible: boolean | null;
   cargando: boolean;

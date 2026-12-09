@@ -1075,6 +1075,104 @@ impl CasosDeUso {
         ))
     }
 
+    /// Evolución del patrimonio al cierre de cada mes y composición por moneda (Entrega 10).
+    ///
+    /// Calcula los `meses` cierres que terminan en el mes de `fecha` (`AAAA-MM-DD`; sin valor,
+    /// hoy; sin `meses`, 12), de todas las cuentas o solo de `cuenta_id`. Cada moneda se
+    /// convierte a la moneda base con la tasa de la fecha del cierre; un cierre con una tasa
+    /// faltante lo dice y no muestra un total incorrecto (INV-02).
+    pub fn evolucion_patrimonio(
+        &self,
+        fecha: Option<&str>,
+        meses: Option<usize>,
+        cuenta_id: Option<&str>,
+    ) -> Result<crate::patrimonio::EvolucionPatrimonioVista, ErrorAplicacion> {
+        let fecha = fecha
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| self.reloj.hoy());
+        let meses = meses.unwrap_or(dominio::evolucion::MESES_POR_DEFECTO);
+        let cuenta_id = cuenta_id.map(str::trim).filter(|c| !c.is_empty());
+        let estado = self.proyectar_libro()?;
+
+        let mut errores = Vec::new();
+        if dominio::validar_fecha(&fecha).is_err() {
+            errores.push(ErrorValidacion {
+                campo: Some("fecha".to_string()),
+                mensaje: "La fecha de consulta debe tener el formato AAAA-MM-DD.".to_string(),
+            });
+        } else if fecha > self.reloj.hoy() {
+            errores.push(ErrorValidacion {
+                campo: Some("fecha".to_string()),
+                mensaje: "La fecha de consulta no puede ser futura.".to_string(),
+            });
+        }
+        if !(1..=MESES_MAXIMOS_EVOLUCION).contains(&meses) {
+            errores.push(ErrorValidacion {
+                campo: Some("meses".to_string()),
+                mensaje: format!(
+                    "La cantidad de meses debe estar entre 1 y {MESES_MAXIMOS_EVOLUCION}."
+                ),
+            });
+        }
+        if let Some(c) = cuenta_id
+            && !estado.cuentas.iter().any(|x| x.cuenta.id == c)
+        {
+            errores.push(ErrorValidacion {
+                campo: Some("cuenta_id".to_string()),
+                mensaje: "La cuenta elegida no existe.".to_string(),
+            });
+        }
+        if !errores.is_empty() {
+            return Err(ErrorAplicacion::Validacion(errores));
+        }
+
+        let cuentas: Vec<dominio::patrimonio::CuentaParaPatrimonio> = estado
+            .cuentas
+            .iter()
+            .map(|c| dominio::patrimonio::CuentaParaPatrimonio {
+                id: c.cuenta.id.clone(),
+                moneda: c.cuenta.moneda.clone(),
+                saldo_inicial: c.cuenta.saldo_inicial,
+                fecha_creacion: c.fecha_creacion.clone(),
+            })
+            .collect();
+        let movs: Vec<Movimiento> = estado
+            .movimientos
+            .iter()
+            .map(|m| m.movimiento.clone())
+            .collect();
+        let ajustes: Vec<dominio::patrimonio::AjusteFechado> = estado
+            .ajustes
+            .iter()
+            .map(|a| dominio::patrimonio::AjusteFechado {
+                id_movimiento_original: a.ajuste.id_movimiento_original.clone(),
+                fecha: a.fecha.clone(),
+                efecto: a.ajuste.efecto,
+            })
+            .collect();
+
+        let evolucion = dominio::patrimonio::calcular_evolucion_patrimonio(
+            dominio::patrimonio::ConsultaEvolucionPatrimonio {
+                fecha_consulta: &fecha,
+                meses,
+                cuenta_id,
+            },
+            &dominio::patrimonio::ContextoEvolucionPatrimonio {
+                moneda_base: &estado.moneda_base,
+                cuentas: &cuentas,
+                movimientos: &movs,
+                ajustes: &ajustes,
+                tasas: &estado.tasas,
+            },
+        );
+        Ok(crate::patrimonio::evolucion_patrimonio_a_vista(
+            evolucion,
+            &estado.monedas,
+        ))
+    }
+
     /// Comprueba que `categoria_id` sirve para las partes de un grupo: una categoría de
     /// gasto que existe y no está archivada (RF-LIB-07). Devuelve su id canónico; el error
     /// indica el campo `categoria_id`.
