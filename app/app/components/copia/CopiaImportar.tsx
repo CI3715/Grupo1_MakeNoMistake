@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { ErrorIntercambio, ResumenImportacionDto } from '../../types/copia';
 import { elegirArchivoDeCopia, MENSAJE_SELECTOR_NO_DISPONIBLE } from '../../utils/copiaDialogos';
 import { clasificarErrorIntercambio } from '../../utils/erroresCopia';
-import { importarCopiaCommand } from '../../utils/tauriCommands';
+import { importarCopiaBytesCommand, importarCopiaCommand } from '../../utils/tauriCommands';
 import { temaSocial } from '../../utils/temaSocial';
 import { CampoTexto } from '../sesion/CampoTexto';
 import { BotonAccion } from '../social/BotonAccion';
@@ -27,7 +27,9 @@ interface Props {
  */
 export function CopiaImportar({ modoOscuro, alCambiarLibro }: Props) {
   const tema = temaSocial(modoOscuro);
+  const inputArchivoRef = useRef<HTMLInputElement | null>(null);
   const [ruta, setRuta] = useState<string | null>(null);
+  const [archivoMovil, setArchivoMovil] = useState<File | null>(null);
   const [frase, setFrase] = useState('');
   const [intentado, setIntentado] = useState(false);
   const [importando, setImportando] = useState(false);
@@ -35,11 +37,25 @@ export function CopiaImportar({ modoOscuro, alCambiarLibro }: Props) {
   const [avisoSelector, setAvisoSelector] = useState<string | null>(null);
   const [resumen, setResumen] = useState<ResumenImportacionDto | null>(null);
 
+  const esAndroid = () =>
+    typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
+
   const elegirArchivo = async () => {
     setAvisoSelector(null);
+    // En Android el diálogo nativo entrega URIs `content://` que `std::fs::read` no puede abrir;
+    // usar el selector de archivos del WebView lee los bytes directamente sin permisos extra.
+    if (esAndroid()) {
+      inputArchivoRef.current?.click();
+      return;
+    }
     try {
       const elegido = await elegirArchivoDeCopia();
       if (elegido !== null) {
+        if (elegido.startsWith('content://')) {
+          inputArchivoRef.current?.click();
+          return;
+        }
+        setArchivoMovil(null);
         setRuta(elegido);
         setResumen(null);
         setError(null);
@@ -49,17 +65,33 @@ export function CopiaImportar({ modoOscuro, alCambiarLibro }: Props) {
     }
   };
 
+  const alElegirArchivoWeb = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const seleccionado = e.target.files?.[0] ?? null;
+    e.target.value = '';
+    if (!seleccionado) return;
+    setArchivoMovil(seleccionado);
+    setRuta(seleccionado.name);
+    setResumen(null);
+    setError(null);
+  };
+
   const importar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (importando) return;
     setIntentado(true);
     setError(null);
     setResumen(null);
-    if (ruta === null) return;
+    if (ruta === null && archivoMovil === null) return;
 
     setImportando(true);
     try {
-      const resultado = await importarCopiaCommand(ruta, frase === '' ? null : frase);
+      const fraseFinal = frase === '' ? null : frase;
+      const resultado = archivoMovil
+        ? await importarCopiaBytesCommand(
+            new Uint8Array(await archivoMovil.arrayBuffer()),
+            fraseFinal
+          )
+        : await importarCopiaCommand(ruta!, fraseFinal);
       setResumen(resultado);
       setFrase('');
       setIntentado(false);
@@ -85,6 +117,16 @@ export function CopiaImportar({ modoOscuro, alCambiarLibro }: Props) {
           Importar suma a tu libro lo que falte y no borra nada de lo que ya tienes. Si importas el
           mismo archivo otra vez, no se duplica nada.
         </p>
+
+        <input
+          ref={inputArchivoRef}
+          type="file"
+          accept=".txt,.ccbak,text/plain,application/octet-stream"
+          onChange={alElegirArchivoWeb}
+          className="hidden"
+          aria-hidden="true"
+          tabIndex={-1}
+        />
 
         <CopiaCampoRuta
           modoOscuro={modoOscuro}

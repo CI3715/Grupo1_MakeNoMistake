@@ -251,6 +251,47 @@ jobs:
             src-tauri/gen/android/app/build.gradle.kts
           grep -q '^    compileSdk = 37$' src-tauri/gen/android/app/build.gradle.kts
           grep -q '^    compileSdkMinor = 2$' src-tauri/gen/android/app/build.gradle.kts
+          # En Android 15+ (targetSdk 37) el sistema fuerza edge-to-edge.
+          # Aplicamos WindowInsetsCompat en MainActivity para que el WebView no quede
+          # detrás de la barra de notificaciones, el recorte de cámara ni el teclado.
+          MAIN_KT="$(find src-tauri/gen/android/app/src/main/java -name 'MainActivity.kt' | head -n 1)"
+          if [ -z "$MAIN_KT" ]; then
+            echo "No se encontró MainActivity.kt" >&2
+            exit 1
+          fi
+          cat <<'EOF' > "$MAIN_KT"
+          package com.cuentasclaras.desktop
+
+          import android.graphics.Color
+          import android.os.Bundle
+          import android.view.View
+          import androidx.core.view.ViewCompat
+          import androidx.core.view.WindowCompat
+          import androidx.core.view.WindowInsetsCompat
+
+          class MainActivity : TauriActivity() {
+            override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+              val root: View = findViewById(android.R.id.content)
+              root.setBackgroundColor(Color.parseColor("#180A29"))
+              WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+              }
+              ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+                val bars = insets.getInsets(
+                  WindowInsetsCompat.Type.systemBars()
+                    or WindowInsetsCompat.Type.displayCutout()
+                    or WindowInsetsCompat.Type.ime()
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+              }
+              ViewCompat.requestApplyInsets(root)
+            }
+          }
+          EOF
+          grep -q 'WindowInsetsCompat' "$MAIN_KT"
 
       - name: Compilar APK de release
         working-directory: app

@@ -121,6 +121,7 @@ pub fn run() {
             tasas::consultar_patrimonio,
             respaldo::exportar_copia,
             respaldo::importar_copia,
+            respaldo::importar_copia_bytes,
             sincronizacion_destino::estado_sincronizacion_libro,
             sincronizacion_destino::configurar_destino_sincronizacion,
             sincronizacion_destino::actualizar_credenciales_destino,

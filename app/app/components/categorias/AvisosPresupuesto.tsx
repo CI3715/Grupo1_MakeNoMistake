@@ -3,7 +3,6 @@
 import React from 'react';
 import type { AvisoPresupuestoDto } from '../../utils/comandosCategorias';
 import { formatearMontoTexto } from '../../utils/formato';
-import { temaCategorias } from '../../utils/temaCategorias';
 import { IconoAlerta, IconoCruz } from '../Iconos';
 
 interface Props {
@@ -19,8 +18,15 @@ interface Props {
  * diálogo, no tapan la pantalla ni piden confirmación; el gasto ya está registrado.
  */
 export function AvisosPresupuesto({ avisos, modoOscuro, onCerrar }: Props) {
-  const tema = temaCategorias(modoOscuro);
   if (avisos.length === 0) return null;
+
+  // Fondo opaco de alto contraste: estos avisos flotan sobre el contenido y no deben transparentarse.
+  const claseExcedido = modoOscuro
+    ? 'border-rose-500/80 bg-[#2b0f18] text-rose-100'
+    : 'border-rose-400 bg-rose-50 text-rose-950';
+  const claseUmbral = modoOscuro
+    ? 'border-amber-500/80 bg-[#2a1d0b] text-amber-100'
+    : 'border-amber-400 bg-amber-50 text-amber-950';
 
   return (
     <div
@@ -34,8 +40,8 @@ export function AvisosPresupuesto({ avisos, modoOscuro, onCerrar }: Props) {
           <div
             key={`${a.tipo}-${a.categoria}-${i}`}
             role={excedido ? 'alert' : 'status'}
-            className={`pointer-events-auto flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs shadow-lg ${
-              excedido ? tema.avisoError : tema.avisoAmbar
+            className={`pointer-events-auto flex items-start gap-2 rounded-xl border px-3.5 py-3 text-xs shadow-2xl ${
+              excedido ? claseExcedido : claseUmbral
             }`}
           >
             <IconoAlerta className="mt-px h-4 w-4 shrink-0" />
