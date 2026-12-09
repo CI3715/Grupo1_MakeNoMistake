@@ -12,6 +12,7 @@ pub mod errores;
 pub mod fusion;
 pub mod identificadores;
 pub mod memoria;
+pub mod patrimonio;
 pub mod presupuestos;
 pub mod proyector;
 pub mod puertos;

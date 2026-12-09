@@ -10,6 +10,7 @@ pub mod diccionario;
 pub mod division;
 pub mod evolucion;
 pub mod informes;
+pub mod patrimonio;
 pub mod presupuestos;
 pub mod sugerencias;
 

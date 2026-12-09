@@ -5,16 +5,14 @@ import { SIMULAR_PRESUPUESTOS, type TasaFaltanteDto } from './comandosPresupuest
  * Comandos de los informes de la Entrega 10. Se reexportan desde `tauriCommands.ts`, que sigue
  * siendo la puerta única hacia Rust.
  *
- *  REAL (John · `src/informes.rs`, registrado en `lib.rs`):
+ *  REAL (`src/informes.rs`, registrado en `lib.rs`):
  *   - `evolucion_mensual` { datos: { hasta_mes?, meses?, cuenta_id? } } → EvolucionMensualDto
  *        Sin `hasta_mes`, el mes en curso; sin `meses`, 12; sin cuenta, todas.
  *        Errores con campo `hasta_mes`, `meses` o `cuenta_id`.
- *
- *  PENDIENTE (Alejandro · aún no existe en `src-tauri/src/`):
  *   - `evolucion_patrimonio` { datos: { fecha?, meses?, cuenta_id? } } → EvolucionPatrimonioDto
- *        Contrato propuesto por Katherine; ver `EvolucionPatrimonioDto` más abajo. Mientras no
- *        exista, `evolucionPatrimonioCommand` responde `{ disponible: false }` y las pantallas
- *        lo avisan; con `NEXT_PUBLIC_SIMULAR_PRESUPUESTOS=1` responde datos fijos.
+ *        Sin `fecha`, hoy; sin `meses`, 12; sin cuenta, todas. Calcula los cierres de mes y la
+ *        composición por moneda en `fecha`; si falta una tasa, `total` y `en_moneda_base` llegan
+ *        en `null` y `faltantes` dice cuál falta. Errores con campo `fecha`, `meses` o `cuenta_id`.
  *
  * La interfaz no suma ni resta: los montos llegan como texto ya formateado (INV-02, INV-03).
  * Con `NEXT_PUBLIC_SIMULAR_PRESUPUESTOS=1` (solo desarrollo) responde una evolución fija.
@@ -102,7 +100,7 @@ async function evolucionSimulada(datos: ConsultaEvolucionPayload): Promise<Evolu
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/*  Evolución del patrimonio (RF-INF-01) — CONTRATO PROPUESTO, comando pendiente (Alejandro)  */
+/*  Evolución del patrimonio (RF-INF-01) — contrato del comando `evolucion_patrimonio`  */
 /* ------------------------------------------------------------------------------------------ */
 
 /**
@@ -164,9 +162,9 @@ function esComandoInexistente(err: unknown): boolean {
 }
 
 /**
- * Pide la evolución del patrimonio al comando `evolucion_patrimonio`. Si el núcleo todavía no lo
- * publica, devuelve `{ disponible: false }` en lugar de un error, para que la pantalla muestre un
- * aviso claro y el resto del informe siga funcionando. Cualquier otro error se propaga tal cual.
+ * Pide la evolución del patrimonio al comando `evolucion_patrimonio`. Si una versión anterior del
+ * núcleo no lo publica, devuelve `{ disponible: false }` en lugar de un error, para que la pantalla
+ * muestre un aviso claro y el resto del informe siga funcionando. Cualquier otro error se propaga.
  */
 export async function evolucionPatrimonioCommand(
   datos: ConsultaEvolucionPatrimonioPayload = {}

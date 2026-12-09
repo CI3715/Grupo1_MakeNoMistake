@@ -44,6 +44,7 @@ Cada carpeta tiene su propio README con los detalles:
 
 - [`app/README.md`](app/README.md): prerrequisitos, instalación, ejecución en desarrollo, estructura y comprobaciones previas a un pull request.
 - [`servidor/README.md`](servidor/README.md): instalación con `uv`, PostgreSQL, variables de entorno, rutas, sesión, pruebas y calidad.
+- [`docs/manual-instalacion.md`](docs/manual-instalacion.md): instalación, verificación, actualización y desinstalación en Windows, Linux y Android.
 - [`docs/adr/ADR.md`](docs/adr/ADR.md): índice de las decisiones de arquitectura.
 
 ## Tecnologías

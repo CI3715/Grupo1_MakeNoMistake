@@ -57,7 +57,7 @@ pub struct AvisoPresupuestoVista {
     pub excedido: Option<String>,
 }
 
-fn decimales_base(moneda_base: &str, catalogo_monedas: &[Moneda]) -> u32 {
+pub(crate) fn decimales_base(moneda_base: &str, catalogo_monedas: &[Moneda]) -> u32 {
     catalogo_monedas
         .iter()
         .find(|m| m.codigo.eq_ignore_ascii_case(moneda_base))
@@ -65,7 +65,7 @@ fn decimales_base(moneda_base: &str, catalogo_monedas: &[Moneda]) -> u32 {
         .unwrap_or(2)
 }
 
-fn formatear_decimal(valor: Decimal, decimales: u32) -> String {
+pub(crate) fn formatear_decimal(valor: Decimal, decimales: u32) -> String {
     let mut d = valor;
     d.rescale(decimales);
     d.to_string()
